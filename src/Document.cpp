@@ -16,6 +16,7 @@ void Document::reset(const Project& p, const QString& file, bool isSaved)
     m_file = file;
     m_previewing = false;
     m_frame = 1;
+    m_from = m_to = 0;
     solo.clear();
     m_now = p;
     m_selected = p.scenes[0].parts.isEmpty() ? QString() : p.scenes[0].parts[0].id;
@@ -29,6 +30,8 @@ void Document::show(const Project& p)
 {
     m_now = p;
     const int f = std::clamp(m_frame, 1, scene().length);
+    if (m_to > scene().length)
+        m_from = m_to = 0;
     const bool lost = !m_selected.isEmpty() && selected() < 0;
     if (lost)
         m_selected.clear();
@@ -66,6 +69,22 @@ void Document::apply(const Project& p, const QString& name, const QString& merge
         m_steps.append(Step{p, name, mergeKey, m_nextId++, now});
         if (m_steps.size() > 200)
             m_steps.removeFirst();
+        // Every stroke makes a new picture. When they take too much memory, the oldest steps go.
+        QSet<const Drawing*> counted;
+        qint64 bytes = 0;
+        for (int i = int(m_steps.size()) - 1; i >= 0; --i) {
+            for (const Scene& s : std::as_const(m_steps[i].project.scenes))
+                for (const Part& part : s.parts)
+                    for (const DrawingPtr& d : part.drawings)
+                        if (!counted.contains(d.get())) {
+                            counted.insert(d.get());
+                            bytes += d->image.sizeInBytes();
+                        }
+            if (bytes > qint64(1200) * 1000 * 1000 && m_steps.size() - i > 10) {
+                m_steps.remove(0, i);
+                break;
+            }
+        }
         m_at = int(m_steps.size()) - 1;
     }
     show(p);
@@ -105,6 +124,19 @@ void Document::setFrame(int f)
         return;
     m_frame = f;
     emit frameChanged();
+}
+
+void Document::setRange(int from, int to)
+{
+    if (from > to)
+        std::swap(from, to);
+    from = std::max(0, from);
+    to = std::min(to, scene().length);
+    if (from == m_from && to == m_to)
+        return;
+    m_from = from;
+    m_to = to;
+    emit rangeChanged();
 }
 
 void Document::select(const QString& id)

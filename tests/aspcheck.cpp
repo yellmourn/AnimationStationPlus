@@ -407,7 +407,7 @@ static void window(const QString& dir, const QString& shots)
     d->select(d->scene().parts[0].id);
 
     // Pose with the mouse, in frames 1, 3, 5...
-    auto pose = [&]() -> const Pose& { return d->scene().parts[0].pose(d->frame()); };
+    auto pose = [&]() -> Pose { return d->scene().parts[0].pose(d->frame()); };
     auto at = [&](QPointF p) { return c->view().map(p); };
     drag(c, at({400, 300}), at({150, 400}));
     CHECK(near(pose().pos, {150, 400}, 0.5) && d->scene().parts[0].poses.size() == 1);

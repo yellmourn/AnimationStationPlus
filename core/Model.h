@@ -21,12 +21,18 @@ namespace Asp {
 class Drawing
 {
 public:
-    static std::shared_ptr<const Drawing> fromImage(const QString& name, const QImage& image, const QString& id = {});
-    static std::shared_ptr<const Drawing> fromPng(const QString& name, const QByteArray& png, const QString& id);
+    static std::shared_ptr<const Drawing> fromImage(const QString& name, const QImage& image, const QString& id = {}, const QPoint& at = {});
+    // Only the area where something is (nothing at all = one see-through pixel).
+    static std::shared_ptr<const Drawing> cropped(const QString& name, const QImage& image, const QPoint& at);
+    std::shared_ptr<const Drawing> renamed(const QString& name) const;
+    static std::shared_ptr<const Drawing> fromPng(const QString& name, const QByteArray& png, const QString& id, const QPoint& at = {});
 
     QString id, name;
     QImage image;   // ARGB32 premultiplied, all its original pixels
-    QByteArray png;
+    QPoint at;      // where its top left corner is, in the space of its part
+    QByteArray png() const; // made when it is asked for the first time
+    QRect rect() const { return QRect(at, image.size()); }
+    bool empty() const { return image.width() <= 1 && image.height() <= 1 && qAlpha(image.pixel(0, 0)) == 0; }
 
     // The picture halved until it is at most twice as large as needed (scale = how large it gets drawn): sharp but
     // without the jagged edges of shrinking in one go. `level` = how many times it was halved.
@@ -35,11 +41,27 @@ public:
 private:
     mutable QMutex m_lock;
     mutable QList<QImage> m_levels;
+    mutable QByteArray m_png;
 };
 using DrawingPtr = std::shared_ptr<const Drawing>;
+QImage halved(const QImage& s);
+
+// How a part can be bent. The points lie in the space of the part's drawings, as they are at rest. A pose holds one value
+// for each of them: how far a grid point or a pin was moved, or (bones) the angle of the bone that ends there, in x.
+struct Bend {
+    enum Kind { None, Grid, Pins, Bones };
+    Kind kind = None;
+    int cols = 0, rows = 0;   // grid: number of points each way
+    double stiff = 1.6;       // bones: 1 = like rubber, 3 = a sharp bend
+    QList<QPointF> points;
+    QList<int> parents;       // bones: the joint a bone starts from (always an earlier one), -1 = the first joint
+    bool any() const { return kind != None && !points.isEmpty() && (kind != Bones || points.size() > 1); }
+};
 
 // How a part stands from one frame on, until the next pose.
 struct Pose {
+    enum Move { Hold, Even, EaseIn, EaseOut, EaseBoth }; // how it gets to the next pose
+    enum Pin { Free, PinHere, PinGoesOn };
     int frame = 1;         // frames count from 1
     QPointF pos;           // where the turning point is, in the space of the part it is attached to
     double angle = 0;      // degrees, clockwise
@@ -47,7 +69,16 @@ struct Pose {
     double slant = 0;      // degrees
     double opacity = 1;
     int drawing = 0;       // index in Part::drawings
+    int order = 0;         // so many places nearer to the viewer than in the list
+    Move move = Hold;
+    Pin pin = Free;        // stays on its spot in the picture until a pose without a pin; the limb it is attached to gives way
+    QList<QPointF> bend;   // see Bend; missing values count as 0
 
+    QPointF bent(int i) const { return i < bend.size() ? bend[i] : QPointF(); }
+    void setBent(int i, const QPointF& v);
+    static Pose between(const Pose& a, const Pose& b, double t); // (drawing, order and pin of a)
+    // Takes over place, angle, size and slant from a matrix, with `pivot` as the turning point.
+    void setMatrix(const QTransform& t, const QPointF& pivot);
     bool sameLook(const Pose& o) const;
     QTransform matrix(const QPointF& pivot) const;
 };
@@ -55,23 +86,52 @@ struct Pose {
 struct Part {
     QString id, name;
     QString parent;        // id of the part it is attached to ("" = the picture)
+    QPointF anchor;        // the spot of that part it holds on to: when that part bends, it goes along
     QColor color;          // its mark in the timeline
     QPointF pivot;         // turning point, in pixels of the drawing
     double distance = 0;   // from the camera (later)
     bool hidden = false, locked = false, onion = true;
+    bool pivotSet = true;    // false = a new drawing, whose turning point stays in its middle
     int first = 1, last = 0; // frames it is on screen; last 0 = to the end
+    int loopFrom = 0, loopTo = 0; // these frames repeat to the end by themselves; loopTo 0 = no
+    bool loopAll = false;    // the movement repeats too, not only the drawings
+    Bend bend;
     QList<DrawingPtr> drawings;
     QList<Pose> poses;     // sorted, never empty
 
-    int poseIndex(int frame) const;       // the pose that counts in this frame
-    bool hasPose(int frame) const { return poses[poseIndex(frame)].frame == frame; }
-    const Pose& pose(int frame) const { return poses[poseIndex(frame)]; }
+    int drawingFrame(int frame) const { return loopTo > 0 && frame > loopTo ? loopFrom + (frame - loopFrom) % (loopTo - loopFrom + 1) : frame; }
+    int lookFrame(int frame) const { return loopAll ? drawingFrame(frame) : frame; } // where its pose comes from
+    int keyIndex(int frame) const;        // the last pose up to a frame, loops left aside
+    int poseIndex(int frame) const { return keyIndex(lookFrame(frame)); } // the pose that counts in this frame
+    bool hasPose(int frame) const { return poses[poseIndex(frame)].frame == lookFrame(frame); }
+    Pose pose(int frame) const;           // how it stands, also on its way from one pose to the next
     Pose& poseForEdit(int frame);         // makes a pose there when there is none
     bool removePose(int frame);           // (the last one left can't be removed)
+    int drawingIndex(int frame) const { return poses[keyIndex(drawingFrame(frame))].drawing; }
+    void setDrawing(int frame, int index); // from this frame on, until the next pose with another drawing
+    void replaceDrawing(int index, const DrawingPtr& d);
+    void removeDrawing(int index);
+    // The same change in many frames: what changed from `was` to `is` happens to every pose from..to, and frames after stay.
+    void changeRange(int from, int to, int length, const Pose& was, const Pose& is);
+    // Every frame from..to that is on the way between poses becomes a pose of its own.
+    void toFrames(int from, int to);
+    // Frames taken along: the poses from..to, counted from 0. lay() puts them somewhere, and what comes after stays as it was.
+    QList<Pose> strip(int from, int to) const;
+    void lay(const QList<Pose>& strip, int at, int count, int length);
+    bool between(int frame, double t);    // a pose here, between the one before and the one after
+    int usedFrom(int frame) const;        // first frame in a row with the same drawing
+    int usedTo(int frame, int length) const;
     bool visible(int frame) const { return frame >= first && (last == 0 || frame <= last); }
     const Drawing* drawing(int frame) const;
     // Moves the turning point; the part stays where it is in every frame.
     void movePivot(const QPointF& to);
+};
+
+// How everything stands in one frame.
+struct Stand {
+    QList<Pose> pose;
+    QList<QTransform> outer; // from the space a part's position is counted in to the picture
+    QList<QTransform> to;    // from a part's drawings to the picture (its bend comes before that)
 };
 
 struct Scene {
@@ -82,9 +142,20 @@ struct Scene {
     QList<Part> parts;     // front to back, as the timeline shows them
 
     int indexOf(const QString& partId) const;
-    // From the part's drawing to the picture, with everything it is attached to.
-    QTransform transform(int part, int frame) const;
-    QTransform parentTransform(int part, int frame) const;
+    int parentOf(int part) const { return parts[part].parent.isEmpty() ? -1 : indexOf(parts[part].parent); }
+    QList<int> family(int part) const;            // it and everything attached to it
+    bool canAttach(int part, int to) const;       // no circles
+    Stand stand(int frame, bool pins = true) const;
+    void place(Stand* s) const;                   // works out the matrices again after a pose in it was changed
+    QTransform transform(int part, int frame) const { return stand(frame).to[part]; }
+    QTransform parentTransform(int part, int frame) const { return stand(frame).outer[part]; }
+    QList<int> order(const Stand& s) const;       // back to front
+    // Attaches (to = -1: detaches). Nothing jumps in `frame`. everywhere: in no other frame either (it then keeps its own way).
+    void attach(int part, int to, int frame, bool everywhere);
+    void removePart(int part);                    // what was attached to it goes to the part it was attached to
+    void setPin(int part, int frame, bool on);
+    void insertFrames(int at, int count);         // more of frame `at`
+    void removeFrames(int at, int count);
     double opacity(int part, int frame) const;
     void setLength(int frames);
 };
@@ -102,12 +173,16 @@ struct Project {
     QSize size{800, 600};
     Rate rate;
     QList<Scene> scenes;
+    QList<QColor> colors;  // the palette
 
     static Project blank(const QSize& size, const Rate& rate, int length);
+    // A part to draw on, as large as the picture but `detail` times as fine, with one empty drawing.
+    Part drawingPart(const QString& name, int detail) const;
     // Another speed. keepTime: the movement takes as long as before, so poses move to other frames.
     void setRate(const Rate& r, bool keepTime);
 };
 
 QString newId();
+QColor partColor(int number); // marks in the timeline
 
 } // namespace Asp

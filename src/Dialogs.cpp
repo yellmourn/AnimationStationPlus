@@ -18,6 +18,9 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QPainter>
+#include <QTreeWidget>
+#include <QHeaderView>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QRadioButton>
@@ -465,4 +468,176 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent)
     v->addLayout(top);
     v->addWidget(tabs, 1);
     v->addWidget(close, 0, Qt::AlignRight);
+}
+
+LayersDialog::LayersDialog(const Psd::File& f, const QString& name, QWidget* parent) : QDialog(parent), m_f(f)
+{
+    setWindowTitle("Import Layers");
+    auto* v = new QVBoxLayout(this);
+    int count = 0;
+    bool groups = false;
+    for (const auto& l : f.layers) {
+        count += !l.group;
+        groups = groups || l.group;
+    }
+    v->addWidget(new QLabel(QString("<b>%1</b>&nbsp;&nbsp;%2 × %3 pixels, %4").arg(name.toHtmlEscaped()).arg(f.size.width()).arg(f.size.height()).arg(count == 1 ? "1 layer" : QString("%1 layers").arg(count))));
+    v->addWidget(muted(groups ? "Every layer becomes a part. A group can also become one part with several drawings, such as a mouth that is open, half open and closed."
+                              : "Every layer becomes a part."));
+    auto* t = new QTreeWidget;
+    t->setColumnCount(2);
+    t->setHeaderLabels({"Layer", "Becomes"});
+    t->setSelectionMode(QAbstractItemView::NoSelection);
+    t->setFocusPolicy(Qt::NoFocus);
+    t->header()->setStretchLastSection(false);
+    t->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+    t->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    t->setIconSize({40, 30});
+    QHash<int, QTreeWidgetItem*> items;
+    for (int i = 0; i < f.layers.size(); ++i) {
+        const auto& l = f.layers[i];
+        auto* item = l.parent >= 0 ? new QTreeWidgetItem(items.value(l.parent)) : new QTreeWidgetItem(t);
+        items.insert(i, item);
+        item->setText(0, l.name + (l.visible ? "" : "  (hidden)"));
+        if (!l.group) {
+            item->setText(1, "a part");
+            QPixmap pix(40, 30);
+            pix.fill(QColor("#e9ebed"));
+            QPainter q(&pix);
+            const QImage small = l.image.scaled(38, 28, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+            q.drawImage((40 - small.width()) / 2, (30 - small.height()) / 2, small);
+            q.end();
+            item->setIcon(0, QIcon(pix));
+            continue;
+        }
+        auto* box = new QComboBox;
+        box->addItem("separate parts");
+        box->addItem("one part, several drawings");
+        box->addItem("one picture");
+        int children = 0, seen = 0;
+        for (const auto& c : f.layers)
+            if (c.parent == i) {
+                ++children;
+                seen += c.visible;
+            }
+        if (children > 1 && seen == 1) // only one of them shows: they take turns
+            box->setCurrentIndex(Drawings);
+        m_groups.insert(i, box);
+        t->setItemWidget(item, 1, box);
+        auto show = [t, item, box] {
+            for (int k = 0; k < item->childCount(); ++k)
+                if (!t->itemWidget(item->child(k), 1))
+                    item->child(k)->setText(1, box->currentIndex() == Separate ? "a part" : box->currentIndex() == Drawings ? "a drawing" : "");
+        };
+        connect(box, &QComboBox::currentIndexChanged, item->treeWidget(), show);
+        QMetaObject::invokeMethod(t, show, Qt::QueuedConnection);
+    }
+    t->expandAll();
+    t->setMinimumSize(460, 260);
+    v->addWidget(t, 1);
+    m_fit = new QCheckBox("Make it fit the size of this animation");
+    m_fit->setChecked(true);
+    v->addWidget(m_fit);
+    for (const QString& n : f.notes)
+        v->addWidget(muted(n));
+    v->addWidget(buttons(this, "Import"));
+}
+
+void LayersDialog::setGroup(int layer, Group g)
+{
+    if (auto* b = m_groups.value(layer))
+        b->setCurrentIndex(g);
+}
+
+// Everything in a group as one picture
+QImage LayersDialog::flat(int layer, QPoint* at) const
+{
+    const auto& l = m_f.layers[layer];
+    if (!l.group) {
+        *at = l.at;
+        return l.image;
+    }
+    QRect box;
+    QList<std::pair<QImage, std::pair<QPoint, double>>> all;
+    for (int i = 0; i < m_f.layers.size(); ++i)
+        if (m_f.layers[i].parent == layer && m_f.layers[i].visible) {
+            QPoint p;
+            const QImage img = flat(i, &p);
+            if (img.isNull())
+                continue;
+            box |= QRect(p, img.size());
+            all.append({img, {p, m_f.layers[i].opacity}});
+        }
+    if (box.isEmpty())
+        return {};
+    QImage out(box.size(), QImage::Format_ARGB32_Premultiplied);
+    out.fill(Qt::transparent);
+    QPainter p(&out);
+    for (int i = int(all.size()) - 1; i >= 0; --i) {
+        p.setOpacity(all[i].second.second);
+        p.drawImage(all[i].second.first - box.topLeft(), all[i].first);
+    }
+    *at = box.topLeft();
+    return out;
+}
+
+QList<Part> LayersDialog::parts(const Project& into) const
+{
+    QList<Part> out;
+    const double k = m_fit->isChecked() ? std::min(double(into.size.width()) / m_f.size.width(), double(into.size.height()) / m_f.size.height()) : 1;
+    int number = int(into.scenes[0].parts.size());
+    auto part = [&](const QString& name, const QList<DrawingPtr>& drawings, int now, double opacity, bool visible) {
+        QRect box;
+        for (const DrawingPtr& d : drawings)
+            box |= d->rect();
+        Part p;
+        p.id = newId();
+        p.name = name;
+        p.color = partColor(number++);
+        p.drawings = drawings;
+        p.hidden = !visible;
+        p.pivot = QRectF(box).center();
+        Pose q;
+        q.pos = QPointF(into.size.width() / 2.0, into.size.height() / 2.0) + (p.pivot - QPointF(m_f.size.width() / 2.0, m_f.size.height() / 2.0)) * k;
+        q.sx = q.sy = k;
+        q.opacity = opacity;
+        q.drawing = now;
+        p.poses = {q};
+        out.append(p);
+    };
+    for (int i = 0; i < m_f.layers.size(); ++i) {
+        const auto& l = m_f.layers[i];
+        bool taken = false, visible = l.visible;
+        double opacity = l.opacity;
+        for (int g = l.parent; g >= 0; g = m_f.layers[g].parent) {
+            taken = taken || m_groups[g]->currentIndex() != Separate;
+            visible = visible && m_f.layers[g].visible;
+            opacity *= m_f.layers[g].opacity;
+        }
+        if (taken || (l.group && m_groups[i]->currentIndex() == Separate))
+            continue;
+        QList<DrawingPtr> drawings;
+        int now = -1;
+        if (l.group && m_groups[i]->currentIndex() == Drawings) {
+            for (int c = 0; c < m_f.layers.size(); ++c) {
+                if (m_f.layers[c].parent != i)
+                    continue;
+                QPoint at;
+                const QImage img = flat(c, &at);
+                if (img.isNull())
+                    continue;
+                if (m_f.layers[c].visible && now < 0)
+                    now = int(drawings.size());
+                drawings.append(Drawing::fromImage(m_f.layers[c].name, img, {}, at));
+            }
+        } else {
+            QPoint at;
+            const QImage img = flat(i, &at);
+            if (!img.isNull())
+                drawings.append(Drawing::fromImage(l.name, img, {}, at));
+        }
+        drawings.removeAll(nullptr);
+        if (!drawings.isEmpty())
+            part(l.name, drawings, std::clamp(now, 0, int(drawings.size()) - 1), opacity, visible);
+    }
+    return out;
 }

@@ -1,6 +1,5 @@
 #include "Canvas.h"
 
-#include "Render.h"
 #include "Theme.h"
 
 #include <QDragEnterEvent>
@@ -28,18 +27,39 @@ Canvas::Canvas(Document* doc, QWidget* parent) : QWidget(parent), m_doc(doc)
         m_played.clear();
         if (m_fit)
             fit();
-        update();
+        const Part* p = m_doc->part();
+        if (m_joint >= 0 && (!p || m_joint >= p->bend.points.size()))
+            m_joint = -1;
+        refresh();
     });
-    connect(doc, &Document::frameChanged, this, qOverload<>(&QWidget::update));
-    connect(doc, &Document::selectionChanged, this, qOverload<>(&QWidget::update));
+    connect(doc, &Document::frameChanged, this, &Canvas::refresh);
+    connect(doc, &Document::selectionChanged, this, [this] {
+        m_joint = -1;
+        refresh();
+        emit jointChanged();
+    });
+    settings.brush[1].kind = Paint::Brush::Pencil;
+    settings.brush[1].size = 5;
+    settings.brush[2].kind = Paint::Brush::Eraser;
+    settings.brush[2].size = 24;
+    settings.brush[2].pressureSize = false;
+    setTabletTracking(true);
+}
+
+void Canvas::refresh()
+{
+    m_stale = true;
+    update();
 }
 
 void Canvas::setTool(Tool t)
 {
     endDrag(true);
+    m_line.clear();
+    m_corners = false;
     m_tool = t;
     updateCursor(mapFromGlobal(QCursor::pos()));
-    update();
+    refresh();
     emit toolChanged();
 }
 
@@ -48,7 +68,7 @@ void Canvas::setOnion(bool on, int before, int after)
     m_onion = on;
     m_before = before;
     m_after = after;
-    update();
+    refresh();
 }
 
 void Canvas::setPlaying(bool on)
@@ -56,7 +76,7 @@ void Canvas::setPlaying(bool on)
     endDrag(true);
     m_playing = on;
     m_played.clear();
-    update();
+    refresh();
 }
 
 QTransform Canvas::view() const
@@ -79,7 +99,7 @@ void Canvas::setZoom(double z, QPointF around)
     m_pan += around - view().map(p);
     m_fit = false;
     m_played.clear();
-    update();
+    refresh();
     emit zoomChanged();
 }
 
@@ -93,13 +113,14 @@ void Canvas::fit()
         return;
     m_zoom = z;
     m_played.clear();
-    update();
+    refresh();
     emit zoomChanged();
 }
 
 void Canvas::resizeEvent(QResizeEvent*)
 {
     m_played.clear();
+    m_stale = true;
     if (m_fit)
         fit();
 }
@@ -107,15 +128,15 @@ void Canvas::resizeEvent(QResizeEvent*)
 bool Canvas::editable() const
 {
     const Part* p = m_doc->part();
-    return p && !m_playing && !p->hidden && !p->locked && p->visible(m_doc->frame()) && p->drawing(m_doc->frame())
+    return p && !m_playing && !p->hidden && !p->locked && p->visible(m_doc->frame()) && p->drawing(m_doc->frame()) && !p->drawing(m_doc->frame())->empty()
         && (m_doc->solo.isEmpty() || m_doc->solo.contains(p->id));
 }
 
 QPointF Canvas::local(int i) const
 {
-    const QSizeF s = m_doc->part()->drawing(m_doc->frame())->image.size();
+    const QRectF r = m_doc->part()->drawing(m_doc->frame())->rect();
     static const double x[] = {0, .5, 1, 1, 1, .5, 0, 0}, y[] = {0, 0, 0, .5, 1, 1, 1, .5};
-    return {s.width() * x[i], s.height() * y[i]};
+    return {r.x() + r.width() * x[i], r.y() + r.height() * y[i]};
 }
 
 QPointF Canvas::handle(int i) const
@@ -153,41 +174,12 @@ int Canvas::hit(const QPointF& at) const
     return -1;
 }
 
-void Canvas::paintEvent(QPaintEvent*)
+// What sticks out over the edge shows faintly: it can be picked up again, but isn't in the finished picture.
+void Canvas::paintScene(QPainter& p, const Scene& s, RenderOptions o) const
 {
-    QPainter p(this);
-    const auto& k = Theme::c();
-    const Scene& s = m_doc->scene();
     const QSize size = m_doc->project().size;
     const QTransform v = view();
     const QRectF page = v.mapRect(QRectF(QPointF(0, 0), QSizeF(size)));
-    p.fillRect(rect(), k.desk);
-
-    RenderOptions o;
-    o.only = m_doc->solo;
-    if (m_playing) {
-        const QPixmap* have = m_played.object(m_doc->frame());
-        if (!have) {
-            auto* pix = new QPixmap(this->size() * devicePixelRatioF());
-            pix->setDevicePixelRatio(devicePixelRatioF());
-            pix->fill(k.desk);
-            QPainter q(pix);
-            q.setClipRect(page);
-            q.setTransform(v, true);
-            drawFrame(q, s, m_doc->frame(), size, o);
-            q.end();
-            p.drawPixmap(0, 0, *pix);
-            m_played.insert(m_doc->frame(), pix, int(qint64(pix->width()) * pix->height() * 4 / 1024) + 1);
-        } else {
-            p.drawPixmap(0, 0, *have);
-        }
-        return;
-    }
-    if (m_onion) {
-        o.onionBefore = m_before;
-        o.onionAfter = m_after;
-    }
-    // What sticks out over the edge shows faintly: it can be picked up again, but isn't in the finished picture.
     if (!s.parts.isEmpty()) {
         p.save();
         QPainterPath outside;
@@ -207,16 +199,89 @@ void Canvas::paintEvent(QPaintEvent*)
     p.setTransform(v, true);
     drawFrame(p, s, m_doc->frame(), size, o);
     p.restore();
+}
+
+void Canvas::paintEvent(QPaintEvent* e)
+{
+    QPainter p(this);
+    const auto& k = Theme::c();
+    const Scene& s = m_doc->scene();
+    const QSize size = m_doc->project().size;
+    const QTransform v = view();
+    const QRectF page = v.mapRect(QRectF(QPointF(0, 0), QSizeF(size)));
+    auto sheet = [&](const QColor& c) {
+        QPixmap pix(this->size() * devicePixelRatioF());
+        pix.setDevicePixelRatio(devicePixelRatioF());
+        pix.fill(c);
+        return pix;
+    };
+
+    RenderOptions o;
+    o.only = m_doc->solo;
+    if (m_playing) {
+        const QPixmap* have = m_played.object(m_doc->frame());
+        if (have)
+            return p.drawPixmap(0, 0, *have);
+        QPixmap pix = sheet(k.desk);
+        QPainter q(&pix);
+        q.setClipRect(page);
+        q.setTransform(v, true);
+        drawFrame(q, s, m_doc->frame(), size, o);
+        q.end();
+        p.drawPixmap(0, 0, pix);
+        m_played.insert(m_doc->frame(), new QPixmap(pix), int(qint64(pix.width()) * pix.height() * 4 / 1024) + 1);
+        return;
+    }
+    if (m_onion) {
+        o.onionBefore = m_before;
+        o.onionAfter = m_after;
+        o.traced = m_traced;
+    }
+    if (const Part* part = m_doc->part(); part && (draws(m_tool) || m_tool == Cut || (m_tool == Bend && settings.setUp && part->bend.kind == Asp::Bend::Bones)))
+        o.plain = part->id; // drawn on and cut as it is when nothing bends it
+    if (m_stroke) {
+        const Scene& on = m_start.scenes[0];
+        if (m_below.isNull()) {
+            o.middle = o.plain = m_part;
+            m_below = sheet(k.desk);
+            m_above = sheet(Qt::transparent);
+            QPainter b(&m_below), a(&m_above);
+            o.which = RenderOptions::Below;
+            paintScene(b, on, o);
+            o.which = RenderOptions::Above;
+            paintScene(a, on, o);
+        }
+        p.drawPixmap(0, 0, m_below);
+        p.save();
+        paintStroke(p, e->rect());
+        p.restore();
+        p.drawPixmap(0, 0, m_above);
+    } else {
+        if (m_stale || m_still.size() != this->size() * devicePixelRatioF()) {
+            m_still = sheet(k.desk);
+            QPainter q(&m_still);
+            paintScene(q, s, o);
+            m_stale = false;
+        }
+        p.drawPixmap(0, 0, m_still);
+    }
     p.setPen(QPen(k.line, 1));
     p.drawRect(page.adjusted(-0.5, -0.5, 0.5, 0.5));
 
-    if (s.parts.isEmpty()) {
+    if (s.parts.isEmpty() && !m_stroke) {
         p.setPen(s.background.lightnessF() > 0.5 ? QColor(0x55, 0x5b, 0x60) : QColor(0xdd, 0xdd, 0xdd));
-        p.drawText(page, Qt::AlignCenter | Qt::TextWordWrap, "Drop a picture here\nor choose Import Picture above");
+        p.drawText(page, Qt::AlignCenter | Qt::TextWordWrap, draws(m_tool) ? "Draw here" : "Drop a picture here, choose Import Picture above,\nor take the brush and draw");
     }
+    p.setRenderHint(QPainter::Antialiasing);
+    drawHandles(p);
+    drawRig(p);
+    drawCursor(p);
+}
+
+void Canvas::drawHandles(QPainter& p)
+{
     if (!editable() || (m_tool != Pose && m_tool != Pivot))
         return;
-    p.setRenderHint(QPainter::Antialiasing);
     const QColor line("#0b8f9a");
     auto draw = [&](const QPen& pen) {
         p.setPen(pen);
@@ -253,6 +318,14 @@ void Canvas::updateCursor(const QPointF& at)
         return setCursor(Qt::ClosedHandCursor);
     if (m_tool == Hand)
         return setCursor(Qt::OpenHandCursor);
+    if (m_tool == Brush || m_tool == Pencil || m_tool == Eraser)
+        return setCursor(settings.brush[m_tool - Brush].size * brushScale() > 7 ? Qt::BlankCursor : Qt::CrossCursor); // (a circle shows its size)
+    if (m_tool == Fill || m_tool == Pick || m_tool == Cut || m_tool == Bend)
+        return setCursor(Qt::CrossCursor);
+    if (m_tool == Trace)
+        return setCursor(Qt::SizeAllCursor);
+    if (m_tool == Reach)
+        return setCursor(Qt::PointingHandCursor);
     if (m_tool == Zoom)
         return setCursor(Qt::CrossCursor);
     const int h = hit(at);
@@ -274,7 +347,7 @@ void Canvas::mousePressEvent(QMouseEvent* e)
     if (m_drag != None)
         return;
     const QPointF at = e->position();
-    m_from = at;
+    m_from = m_mouse = at;
     m_moved = false;
     if (e->button() == Qt::MiddleButton || (e->button() == Qt::LeftButton && m_tool == Hand)) {
         m_drag = Pan;
@@ -285,8 +358,35 @@ void Canvas::mousePressEvent(QMouseEvent* e)
         const bool out = e->button() == Qt::RightButton || (e->modifiers() & Qt::AltModifier);
         return setZoom(m_zoom * (out ? 1 / 1.5 : 1.5), at);
     }
-    if (e->button() != Qt::LeftButton || m_playing)
+    if (m_playing)
         return;
+    if (m_tool == Bend)
+        return pressBend(e);
+    if (e->button() != Qt::LeftButton)
+        return;
+    if (m_tool == Pick || (draws(m_tool) && (e->modifiers() & Qt::AltModifier)))
+        return pickAt(at);
+    if (m_tool == Fill)
+        return fillAt(at);
+    if (m_tool == Brush || m_tool == Pencil || m_tool == Eraser)
+        return startStroke(at, 1, false);
+    if (m_tool == Cut) {
+        const QPointF q = view().inverted().map(at);
+        if (m_corners && m_line.size() > 2 && QLineF(view().map(m_line.first()), at).length() < 10)
+            return finishCut();
+        m_line.append(q);
+        m_drag = CutLine;
+        return update();
+    }
+    if (m_tool == Trace) {
+        if (grabGhost(at))
+            m_drag = MoveGhost;
+        return;
+    }
+    if (m_tool == Reach) {
+        startPull(at);
+        return;
+    }
     m_grab = hit(at);
     if (m_grab < 0) {
         const QPointF q = view().inverted().map(at);
@@ -297,10 +397,21 @@ void Canvas::mousePressEvent(QMouseEvent* e)
             m_doc->select({});
         if (under < 0 || m_tool != Pose || !settings.move || !editable())
             return;
-        m_drag = Move;
+        const Part* part = m_doc->part();
+        if (part->pose(m_doc->frame()).pin != Asp::Pose::Free) { // it stands on its spot: the limb goes along with it
+            startPull(at);
+            return;
+        }
+        m_drag = settings.joint && !part->parent.isEmpty() ? Turn : Move;
     } else {
         m_drag = m_grab == 9 ? MovePivot : m_grab == 8 ? Turn : Resize;
     }
+    begin(m_drag);
+}
+
+void Canvas::begin(Drag d)
+{
+    m_drag = d;
     m_start = m_doc->project();
     m_part = m_doc->part()->id;
 }
@@ -308,17 +419,37 @@ void Canvas::mousePressEvent(QMouseEvent* e)
 void Canvas::mouseMoveEvent(QMouseEvent* e)
 {
     const QPointF at = e->position();
+    if (m_drag == Draw) {
+        if (!m_pen)
+            moveStroke(at, 1);
+        return;
+    }
+    if (m_tool != Pose && m_tool != Pivot) { // the circle that shows the size of the brush, or the line of the cut
+        const QRect was = cursorRect();
+        m_mouse = at;
+        m_corners ? update() : update(was | cursorRect());
+    }
     if (m_drag == None)
         return updateCursor(at);
     if (m_drag == Pan) {
         m_pan = m_panFrom + at - m_from;
         m_fit = false;
         m_played.clear();
-        return update();
+        return refresh();
     }
     if (!m_moved && (at - m_from).manhattanLength() < 3)
         return; // a click with a shaky hand changes nothing
     m_moved = true;
+    if (m_drag == CutLine) {
+        m_line.append(view().inverted().map(at));
+        return update();
+    }
+    if (m_drag == MoveGhost)
+        return moveGhost(at, e->modifiers());
+    if (m_drag == BendPoint)
+        return dragBend(at);
+    if (m_drag == Pull)
+        return dragPull(at);
     dragTo(at, e->modifiers());
 }
 
@@ -343,9 +474,9 @@ void Canvas::dragTo(const QPointF& at, Qt::KeyboardModifiers mods)
             return;
         QPointF q = back.map(to);
         if (settings.snap || (mods & Qt::ShiftModifier)) {
-            const QSizeF d = part.drawing(f)->image.size();
+            const QRectF d = part.drawing(f)->rect();
             for (int h = 0; h < 9; ++h) {
-                const QPointF spot = h < 8 ? local(h) : QPointF(d.width() / 2, d.height() / 2);
+                const QPointF spot = h < 8 ? local(h) : d.center();
                 if (QLineF(outer.map(part.pose(f).matrix(part.pivot).map(spot)), at).length() < 12) {
                     q = spot;
                     break;
@@ -353,6 +484,7 @@ void Canvas::dragTo(const QPointF& at, Qt::KeyboardModifiers mods)
             }
         }
         part.movePivot(q);
+        part.pivotSet = true;
         return m_doc->preview(next);
     }
     Asp::Pose& p = part.poseForEdit(f);
@@ -364,8 +496,7 @@ void Canvas::dragTo(const QPointF& at, Qt::KeyboardModifiers mods)
         p.pos = old.pos + d;
         if (settings.snap) {
             const QPointF mid = s.parentTransform(i, f).inverted().map(QPointF(next.size.width() / 2.0, next.size.height() / 2.0));
-            const QSizeF size = part.drawing(f)->image.size();
-            const QPointF now = p.matrix(part.pivot).map(QPointF(size.width() / 2, size.height() / 2));
+            const QPointF now = p.matrix(part.pivot).map(QRectF(part.drawing(f)->rect()).center());
             const double reach = 8 / m_zoom;
             if (std::abs(now.x() - mid.x()) < reach)
                 p.pos.rx() += mid.x() - now.x();
@@ -405,25 +536,57 @@ void Canvas::dragTo(const QPointF& at, Qt::KeyboardModifiers mods)
         p.sy = sane(old.sy, ky);
         p.pos += fixed - p.matrix(part.pivot).map(a);
     }
-    m_doc->preview(next);
+    poseChanged(next, i, f);
+}
+
+void Canvas::poseChanged(Project& next, int i, int f, bool finish, const QString& name, const QString& key)
+{
+    if (m_doc->inRange(f)) {
+        const Part& was = (finish ? m_doc->project() : m_start).scenes[0].parts[i];
+        const Asp::Pose is = next.scenes[0].parts[i].poseForEdit(f), old = was.pose(f);
+        next.scenes[0].parts[i] = was;
+        next.scenes[0].parts[i].changeRange(m_doc->rangeFrom(), m_doc->rangeTo(), next.scenes[0].length, old, is);
+    }
+    finish ? m_doc->apply(next, name, key) : m_doc->preview(next);
 }
 
 void Canvas::endDrag(bool keep)
 {
     const Drag was = m_drag;
+    if (was == Draw)
+        return endStroke(keep);
     m_drag = None;
+    if (was == CutLine) {
+        if (!keep)
+            m_line.clear();
+        return update();
+    }
+    if (was == MoveGhost && !keep) {
+        m_traced[m_ghost] = m_ghostFrom;
+        return refresh();
+    }
     if (was == None || was == Pan)
         return;
     if (!m_doc->previewing())
         return;
     if (!keep)
         return m_doc->cancelPreview();
-    const char* names[] = {"", "", "Move", "Turn", "Resize", "Move Turning Point"};
+    const char* names[] = {"", "", "Move", "Turn", "Resize", "Move Turning Point", "", "", "", "Bend", "Pull Limb"};
     m_doc->apply(m_doc->project(), names[was]);
 }
 
 void Canvas::mouseReleaseEvent(QMouseEvent* e)
 {
+    if (m_pen)
+        return;
+    if (m_drag == CutLine && e->button() == Qt::LeftButton) {
+        m_drag = None;
+        // Drawn around in one go, or corner by corner
+        if (m_moved && !m_corners)
+            return finishCut();
+        m_corners = true;
+        return update();
+    }
     if (e->buttons() == Qt::NoButton)
         endDrag(true);
     updateCursor(e->position());
@@ -437,7 +600,7 @@ void Canvas::wheelEvent(QWheelEvent* e)
         m_pan += QPointF(e->angleDelta().y() + e->angleDelta().x(), 0) / 2;
         m_fit = false;
         m_played.clear();
-        update();
+        refresh();
     } else {
         setZoom(m_zoom * std::pow(1.0015, e->angleDelta().y()), e->position());
     }
@@ -448,6 +611,18 @@ void Canvas::keyPressEvent(QKeyEvent* e)
 {
     if (e->key() == Qt::Key_Escape && m_drag != None)
         return endDrag(false);
+    if (!m_line.isEmpty() && (e->key() == Qt::Key_Escape || e->key() == Qt::Key_Backspace || e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter)) {
+        if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter)
+            return finishCut();
+        if (e->key() == Qt::Key_Escape)
+            m_line.clear();
+        else
+            m_line.removeLast();
+        m_corners = !m_line.isEmpty();
+        return update();
+    }
+    if (m_tool == Bend && m_joint >= 0 && (e->key() == Qt::Key_Delete || e->key() == Qt::Key_Backspace))
+        return removeJoint();
     QPointF d;
     switch (e->key()) {
     case Qt::Key_Left: d = {-1, 0}; break;
@@ -464,7 +639,7 @@ void Canvas::keyPressEvent(QKeyEvent* e)
     const int i = m_doc->selected(), f = m_doc->frame();
     const QTransform in = next.scenes[0].parentTransform(i, f).inverted();
     next.scenes[0].parts[i].poseForEdit(f).pos += in.map(d) - in.map(QPointF(0, 0));
-    m_doc->apply(next, "Move", QString("nudge%1/%2").arg(i).arg(f));
+    poseChanged(next, i, f, true, "Move", QString("nudge%1/%2").arg(i).arg(f));
 }
 
 void Canvas::dragEnterEvent(QDragEnterEvent* e)
