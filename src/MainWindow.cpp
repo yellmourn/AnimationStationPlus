@@ -95,6 +95,19 @@ private:
     QLabel* m_name;
 };
 
+// Panels scroll when there isn't room for all of them: the window has to fit on small screens.
+QScrollArea* scrolled(QWidget* w)
+{
+    auto* s = new QScrollArea;
+    s->setFrameShape(QFrame::NoFrame);
+    s->setWidgetResizable(true);
+    s->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    s->setMinimumHeight(70);
+    s->setWidget(w);
+    s->setMinimumWidth(std::min(300, w->minimumSizeHint().width() + 16));
+    return s;
+}
+
 QLabel* muted(const QString& t)
 {
     auto* l = new QLabel(t);
@@ -912,7 +925,10 @@ QWidget* MainWindow::makeTools()
         auto* b = new QToolButton;
         b->setDefaultAction(a);
         b->setIconSize({20, 20});
-        b->setFixedSize(36, 32);
+        b->setFixedWidth(36);
+        b->setMinimumHeight(24); // (all of them fit on the screen of a small laptop)
+        b->setMaximumHeight(32);
+        b->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
         v->addWidget(b);
     }
     v->addStretch();
@@ -1071,9 +1087,10 @@ QWidget* MainWindow::makeToolOptions()
                 return true;
             }, "stiff");
     });
-    auto* off = new QPushButton("Stop Bending This Part");
+    auto* off = new QPushButton("Stop Bending");
     connect(off, &QPushButton::clicked, this, [this] { setBend(Asp::Bend::None); });
-    auto* straight = new QPushButton("Straight in This Frame");
+    auto* straight = new QPushButton("Straight Here");
+    straight->setToolTip("Takes the bend out in this frame");
     connect(straight, &QPushButton::clicked, this, [this] { editPose("Straighten", {}, [](Asp::Pose& p) { p.bend.clear(); }); });
     auto* both = new QHBoxLayout;
     both->addWidget(straight);
@@ -1087,6 +1104,12 @@ QWidget* MainWindow::makeToolOptions()
     pin->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     page("Pull", {check("The hand or foot keeps its angle", &set.keepAngle), check("Bend to the other side", &set.other), pin,
                   muted("Drag a hand or foot and the arm or leg follows. A pinned foot stays on its spot while you move the body.")});
+    for (int i = 0; i < m_options->count(); ++i) {
+        QWidget* w = m_options->widget(i);
+        m_options->removeWidget(w);
+        m_options->insertWidget(i, scrolled(w));
+    }
+    m_options->setCurrentIndex(0);
     return m_options;
 }
 
@@ -1403,12 +1426,7 @@ QWidget* MainWindow::makePose()
                 return true;
             }, "pivot" + s->accessibleName());
         });
-    auto* scroll = new QScrollArea;
-    scroll->setFrameShape(QFrame::NoFrame);
-    scroll->setWidgetResizable(true);
-    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    scroll->setWidget(w);
-    return scroll;
+    return scrolled(w);
 }
 
 QWidget* MainWindow::makeTimeline()
@@ -1509,10 +1527,10 @@ void MainWindow::makePanels()
     dock("pose", "Pose", makePose());
     dock("timeline", "Timeline", makeTimeline());
     m_drawings = new DrawingsPanel(m_doc, {m_actions.value("drawing-new"), m_actions.value("drawing-copy"), m_actions.value("drawing-delete")});
-    dock("drawings", "Drawings", m_drawings);
+    dock("drawings", "Drawings", scrolled(m_drawings));
     m_color = new ColorPanel(m_doc);
     connect(m_color, &ColorPanel::changed, this, &MainWindow::setColor);
-    dock("color", "Color", m_color);
+    dock("color", "Color", scrolled(m_color));
 }
 
 void MainWindow::layout(bool drawing)
@@ -1536,7 +1554,7 @@ void MainWindow::layout(bool drawing)
     auto sizes = [=] {
         resizeDocks({time}, {std::clamp(height() * 3 / 10, 180, 340)}, Qt::Vertical);
         resizeDocks({options, pose}, {320, 320}, Qt::Horizontal);
-        resizeDocks({options, pose}, {250, 430}, Qt::Vertical);
+        resizeDocks({options, pose}, {310, 370}, Qt::Vertical);
         (drawing ? drawings : pose)->raise();
     };
     sizes();

@@ -22,9 +22,10 @@
 - The pages of the tool options stand in the order of `Canvas::Tool`.
 - Format 2 (stages 2 to 4); format 1 is still read.
 - Don't use QKeySequence::Undo (on Windows it holds Alt+Backspace too). Never name a member slots or signals.
+- The window must fit a 1366 x 768 screen (checked): panels go through `scrolled()`.
 - Saved panel arrangements: raise `kLayoutVersion` in MainWindow.cpp when panels change.
 - Checks: `cmake -S . -B build -G Ninja && cmake --build build && QT_QPA_PLATFORM=offscreen build/aspcheck [folder for pictures]`. A new command or
-  feature gets a check there. `ASP_AUTOSAVE_SECONDS` = shorter autosave. One part alone: `ASP_ONLY=studio` (names in `main`), timings: `ASP_ONLY=speed`.
+  feature gets a check there. `ASP_AUTOSAVE_SECONDS` = shorter autosave. One part alone: `ASP_ONLY=studio` (names in `main`), timings: `ASP_ONLY=speed`, a small screen: `ASP_SMALL=0.4`.
 - Every push to main publishes a release: one pull request for what belongs in one release, and rewrite `installer/whats-new.md` for it.
 - Something new by others needs an entry in resources/licenses/others.html.
 - Installer: `installer/AnimationStationPlus.iss`; raise `AgreementVersion` when the agreement's meaning changes. Silent installs need `/IAGREE`.

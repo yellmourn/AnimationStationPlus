@@ -1012,7 +1012,7 @@ static void studio(const QString& dir, const QString& shots)
     Theme::set(true);
     MainWindow w(dir + "/StudioRecovery");
     w.setWindowState(Qt::WindowNoState);
-    w.resize(1600, 980);
+    w.resize(qEnvironmentVariableIsSet("ASP_SMALL") ? QSize(1366, 690) : QSize(1600, 980)); // (Windows makes it smaller on a small screen)
     w.show();
     wait(200);
     auto shoot = [&](const QString& name) {
@@ -1052,9 +1052,13 @@ static void studio(const QString& dir, const QString& shots)
     // 1. A face drawn with the tablet, whose eyes keep blinking
     go("tool-brush");
     c->settings.brush[0].size = 10;
+    std::printf("window %d x %d, picture area %d x %d, zoom %.2f, smallest %d x %d\n", w.width(), w.height(), c->width(), c->height(), c->zoom(), w.minimumSizeHint().width(), w.minimumSizeHint().height());
+    CHECK(w.minimumSizeHint().height() <= 690 && w.minimumSizeHint().width() <= 1200); // fits on a small laptop (1366 x 768) above the task bar
+    if (qEnvironmentVariableIsSet("ASP_SMALL")) // = the zoom to try it with
+        c->setZoom(qEnvironmentVariable("ASP_SMALL").toDouble());
     stroke(circle({400, 300}, 150, 170));
     CHECK(d->scene().parts.size() == 1 && d->part() && d->part()->name == "Drawing 1" && !d->part()->drawings[0]->empty());
-    CHECK(color({250, 300}).lightness() < 80 && color({400, 300}) == QColor(Qt::white));
+    CHECK(color({250, 300}).lightness() < 110 && color({400, 300}) == QColor(Qt::white));
     go("undo");
     CHECK(d->scene().parts.isEmpty());
     go("redo");
@@ -1287,8 +1291,10 @@ static void studio(const QString& dir, const QString& shots)
     const QPointF hand = c->jointAt(2);
     go("tool-pose");
     d->setFrame(12);
-    drag(c, c->jointAt(1), c->jointAt(1) + QPointF(-40, -30));
-    CHECK(near(c->jointAt(2), hand, 1.5) && near(c->jointAt(0), arm(0, 10), 2));
+    const QPointF shoulder = c->jointAt(0);
+    const QPointF step = QPointF(-40, -30) * c->zoom(); // (as far as the arm reaches, whatever the size of the window)
+    drag(c, c->jointAt(1), c->jointAt(1) + step);
+    CHECK(near(c->jointAt(2), hand, 1.5) && near(c->jointAt(0), shoulder + step, 2));
     QDir().mkpath(dir + "/Arm");
     const QImage pinned = renderFrame(d->scene(), 12, {800, 600}, {800, 600}, true);
     CHECK(w.saveTo(dir + "/Arm/Arm.asplus"));

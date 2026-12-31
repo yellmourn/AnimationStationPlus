@@ -257,6 +257,7 @@ DrawingsPanel::DrawingsPanel(Document* doc, const QList<QAction*>& commands, QWi
     m_list->setWordWrap(false);
     m_list->setTextElideMode(Qt::ElideRight);
     m_list->setMinimumHeight(84);
+    m_list->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Ignored); // (takes the room that is left)
     m_list->setAccessibleName("Drawings of this part");
     v->addWidget(m_list, 1);
     auto* row = new QHBoxLayout;
