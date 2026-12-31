@@ -370,7 +370,9 @@ void DrawingsPanel::refresh()
                 const QSizeF s = QSizeF(d.image.size()) * k;
                 q.drawImage(QRectF(QPointF(32 - s.width() / 2, 24 - s.height() / 2), s), small);
             }
-            auto* item = new QListWidgetItem(QIcon(pix), d.name);
+            QIcon icon(pix);
+            icon.addPixmap(pix, QIcon::Selected); // (no tint over the colors)
+            auto* item = new QListWidgetItem(icon, d.name);
             item->setTextAlignment(Qt::AlignHCenter | Qt::AlignTop);
             item->setSizeHint({76, 72});
             m_list->addItem(item);

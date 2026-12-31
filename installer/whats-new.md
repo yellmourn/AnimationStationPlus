@@ -1,9 +1,20 @@
-**The first version.** Bring in pictures, pose them frame by frame, and save a GIF or a video.
+**Draw, build characters, and bend them.** Three stages in one: everything below is new.
 
-- Import PNG and JPG pictures. Each one becomes a part you can move, turn and resize in any frame.
-- A timeline with every pose, faint copies of the frames before and after, playback and looping.
-- Save as an animated GIF, or as an MP4 video in 720p, 1080p, 4K or your project's own size.
-- Undo, autosave, and your unsaved work comes back after a crash.
-- Dark and light mode, and panels you can move around.
+**Draw**
+- Brush, pencil and eraser, with pen pressure on a drawing tablet. Fill with color, also when the outline has small gaps.
+- A part can hold many drawings: start a new one in any frame (F7), swap them with a slider, and let them repeat. That makes eyes blink or a ball bounce.
+- Shift and trace: move the faint copies of other frames aside to draw over them.
 
-**Not tried on a real PC yet.** Automatic checks ran on a Windows machine at GitHub, but nobody has judged how smooth playback and the loading animation feel, or how it looks on different screens.
+**Build a character**
+- Cut a piece out of a picture by drawing around it. It stays attached and gets a round end, so no gap opens at the joint.
+- Attach parts to each other: drop one onto another in the timeline.
+- Open layered Photoshop files (PSD). A group can become one part with several drawings.
+- Copy and paste poses, change many frames at once (hold Shift in the timeline), let a part move smoothly to the next pose, and turn that into frames you can correct.
+
+**Bend**
+- Bend a picture with a grid, with pins, or with bones, without cutting it.
+- Drag a hand and the arm follows. Pin a foot and it stays on the ground.
+
+Your projects from the first version open as before. Once saved here, they need this version or a newer one.
+
+**Not tried on a real PC yet.** Automatic checks ran on a Windows machine at GitHub, with a pretend pen. Nobody has tried a real drawing tablet, or layered files from Photoshop and other programs on their own computer.

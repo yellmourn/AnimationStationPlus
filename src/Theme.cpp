@@ -125,6 +125,8 @@ QCheckBox::indicator:hover, QRadioButton::indicator:hover, QCheckBox::indicator:
 QDockWidget { color: @text; }
 QMainWindow::separator { background: @line; width: 3px; height: 3px; }
 QMainWindow::separator:hover { background: @accent; }
+QTabBar { qproperty-drawBase: 0; }
+#toolLine { background: @grid; border: none; }
 QTabBar::tab { background: @header; color: @muted; padding: 5px 13px; border: none; border-top: 2px solid transparent; }
 QTabBar::tab:selected { background: @panel; color: @text; border-top-color: @accent; }
 #panel { background: @panel; }

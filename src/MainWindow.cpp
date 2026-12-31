@@ -54,7 +54,7 @@ public:
     {
         setObjectName("header");
         setAttribute(Qt::WA_StyledBackground);
-        auto* tab = new QWidget;
+        auto* tab = m_tab = new QWidget;
         tab->setObjectName("tab");
         tab->setAttribute(Qt::WA_StyledBackground);
         auto* close = new QToolButton;
@@ -67,13 +67,32 @@ public:
         auto* in = new QHBoxLayout(tab);
         in->setContentsMargins(12, 1, 4, 1);
         in->setSpacing(8);
-        in->addWidget(new QLabel(d->windowTitle()));
+        m_name = new QLabel(d->windowTitle());
+        in->addWidget(m_name);
         in->addWidget(close);
         auto* l = new QHBoxLayout(this);
         l->setContentsMargins(0, 0, 0, 0);
-        l->addWidget(tab);
         l->addStretch();
+        l->insertWidget(0, tab);
     }
+    // Behind other panels its name already stands on the tabs: only a bar to drag it by and the cross stay.
+    void setTabbed(bool on)
+    {
+        m_name->setVisible(!on);
+        m_tab->setObjectName(on ? "" : "tab");
+        m_tab->layout()->setContentsMargins(on ? 4 : 12, on ? 0 : 1, 4, on ? 0 : 1);
+        auto* l = static_cast<QHBoxLayout*>(layout());
+        l->setStretch(0, 0);
+        l->removeWidget(m_tab);
+        l->insertWidget(on ? 1 : 0, m_tab);
+        setStyleSheet(on ? "#header { background: palette(window); }" : "");
+        m_tab->style()->unpolish(m_tab);
+        m_tab->style()->polish(m_tab);
+    }
+
+private:
+    QWidget* m_tab;
+    QLabel* m_name;
 };
 
 QLabel* muted(const QString& t)
@@ -123,6 +142,9 @@ MainWindow::MainWindow(const QString& recoveryRoot) : m_doc(new Document(this)),
     connect(m_doc, &Document::changed, this, &MainWindow::refreshState);
     connect(m_doc, &Document::stateChanged, this, &MainWindow::refreshState);
     connect(m_doc, &Document::selectionChanged, this, &MainWindow::refreshState);
+    // What was said belongs to what was done before
+    connect(m_doc, &Document::frameChanged, this, [this] { m_said.clear(); });
+    connect(m_doc, &Document::selectionChanged, this, [this] { m_said.clear(); });
     connect(m_doc, &Document::frameChanged, this, &MainWindow::refreshFrame);
     connect(m_canvas, &Canvas::zoomChanged, this, &MainWindow::refreshFrame);
     connect(m_canvas, &Canvas::toolChanged, this, &MainWindow::refreshFrame);
@@ -132,6 +154,7 @@ MainWindow::MainWindow(const QString& recoveryRoot) : m_doc(new Document(this)),
     connect(m_canvas, &Canvas::colorPicked, this, &MainWindow::setColor);
     connect(m_canvas, &Canvas::jointChanged, this, &MainWindow::refreshRig);
     connect(m_doc, &Document::rangeChanged, this, &MainWindow::refreshFrame);
+    connect(m_canvas, &Canvas::toolChanged, this, [this] { say({}); });
     m_sayTimer.setSingleShot(true);
     connect(&m_sayTimer, &QTimer::timeout, this, [this] { say({}); });
     connect(m_timeline, &Timeline::filesDropped, this, [this](const QStringList& f) { importPictures(f); });
@@ -882,8 +905,8 @@ QWidget* MainWindow::makeTools()
     for (QAction* a : m_tools->actions()) {
         if (a == m_actions.value("tool-brush") || a == m_actions.value("tool-hand")) { // posing, drawing, looking
             auto* line = new QFrame;
-            line->setFrameShape(QFrame::HLine);
-            line->setObjectName("line");
+            line->setObjectName("toolLine");
+            line->setFixedHeight(1);
             v->addWidget(line);
         }
         auto* b = new QToolButton;
@@ -1232,7 +1255,7 @@ QWidget* MainWindow::makePose()
     auto* w = new QWidget;
     auto* g = new QGridLayout(w);
     g->setContentsMargins(12, 10, 12, 10);
-    g->setVerticalSpacing(8);
+    g->setVerticalSpacing(4);
     m_poseTitle = new QLabel;
     g->addWidget(m_poseTitle, 0, 0, 1, 3);
     auto number = [](const QString& prefix, const QString& suffix, double range, const QString& name) {
@@ -1443,7 +1466,12 @@ QDockWidget* MainWindow::dock(const QString& id, const QString& title, QWidget* 
     inside->setObjectName("panel");
     inside->setAttribute(Qt::WA_StyledBackground);
     d->setWidget(inside);
-    d->setTitleBarWidget(new PanelHead(d));
+    auto* head = new PanelHead(d);
+    d->setTitleBarWidget(head);
+    auto look = [this, d, head] { QTimer::singleShot(0, head, [this, d, head] { head->setTabbed(!d->isFloating() && !tabifiedDockWidgets(d).isEmpty()); }); };
+    connect(d, &QDockWidget::visibilityChanged, head, look);
+    connect(d, &QDockWidget::dockLocationChanged, head, look);
+    connect(d, &QDockWidget::topLevelChanged, head, look);
     m_docks.append(d);
     return d;
 }
@@ -1508,7 +1536,7 @@ void MainWindow::layout(bool drawing)
     auto sizes = [=] {
         resizeDocks({time}, {std::clamp(height() * 3 / 10, 180, 340)}, Qt::Vertical);
         resizeDocks({options, pose}, {320, 320}, Qt::Horizontal);
-        resizeDocks({options, pose}, {270, 400}, Qt::Vertical);
+        resizeDocks({options, pose}, {250, 430}, Qt::Vertical);
         (drawing ? drawings : pose)->raise();
     };
     sizes();

@@ -17,6 +17,7 @@ struct Brush {
     bool pressureSize = true, pressureOpacity = false;
     int smooth = 3;         // 0 = exactly as the hand moves, 10 = very calm lines
     QColor color = Qt::black;
+    double unit = 1;        // how many pixels of the drawing one pixel of the screen is
 };
 
 // One stroke on a drawing. The drawing itself stays; image() shows it with the stroke so far.
@@ -36,6 +37,7 @@ private:
         QPointF at;
         double r, strength;
     };
+    QRect step(const QPointF& at, double pressure);
     void reserve(const QRect& r);
     QRect draw(const Dot& a, const Dot& b);
     Dot dot(const QPointF& at, double pressure) const;
@@ -43,7 +45,8 @@ private:
     QPoint m_at;
     QImage m_base, m_now, m_mask; // the same size, growing while drawing
     bool m_any = false;
-    QPointF m_calm, m_mouse;
+    QPointF m_calm, m_mouse, m_input;
+    double m_inputPressure = 1;
     double m_calmPressure = 1, m_pressure = 1;
     Dot m_last{};
 };

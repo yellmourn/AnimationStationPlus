@@ -122,6 +122,7 @@ void Canvas::startStroke(const QPointF& at, double pressure, bool eraser)
     m_strokeOpacity = s.opacity(i, f);
     Paint::Brush b = settings.brush[eraser ? 2 : m_tool - Brush];
     b.size /= scale;
+    b.unit = 1 / (scale * m_zoom);
     b.color = settings.color;
     if (!m_pen)
         b.pressureSize = b.pressureOpacity = false; // (a mouse has none)

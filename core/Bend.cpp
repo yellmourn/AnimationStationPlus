@@ -65,7 +65,8 @@ QPointF bones(const Bend& b, const Pose& p, const QPointF& at)
                 share = other > 0 ? 1 - std::asin(std::min(1.0, own / other)) / M_PI : 0.5;
             else
                 share = own > 0 ? std::asin(std::min(1.0, other / own)) / M_PI : 0.5;
-            share = std::clamp((share - 0.5) * b.stiff + 0.5, 0.0, 1.0);
+            share = std::clamp((share - 0.5) * (1 + (b.stiff - 1) / 2) + 0.5, 0.0, 1.0);
+            share *= share * (3 - 2 * share); // (no crease where it begins to bend)
         }
         q = turned(q, b.points[b.parents[i]], angle * share);
     }
@@ -329,7 +330,7 @@ Mesh mesh(const Drawing& d, const Bend& b, const Pose& p)
     Mesh m;
     // (one see-through pixel more on every side: the edge of the picture gets soft)
     const QRect r = d.rect().adjusted(-1, -1, 1, 1);
-    const double cell = std::clamp(std::max(r.width(), r.height()) / 36.0, 6.0, 60.0);
+    const double cell = std::clamp(std::max(r.width(), r.height()) / 90.0, 4.0, 40.0);
     m.cols = std::max(1, int(std::ceil(r.width() / cell)));
     m.rows = std::max(1, int(std::ceil(r.height() / cell)));
     auto x = [&](int i) { return r.left() + int(std::lround(double(r.width()) * i / m.cols)); };

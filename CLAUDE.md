@@ -7,16 +7,24 @@
 - All code goes here. PhotoEditorPlus is only a source to copy from: never change it.
 - C++17 + Qt 6 Widgets, Windows 10 1809+. CI: Qt 6.8.3 MSVC; must also compile with Qt 6.4 (local checks on Linux).
 - `core/` (static lib aspcore, no widgets; the later companion app will use it): `Model` (plain values, copying is cheap, undo = copies),
-  `Render` (always from original pixels), `ProjectFile` (folder + one zip per scene, `kFormat`), `Zip`, `Gif`, `Video` (FFmpeg as its own
+  `Render` (always from original pixels), `Bend` (grid, pins, bones, `reach` = a limb follows its hand), `Paint` (strokes, fill, cut),
+  `Psd` (reads layered files), `ProjectFile` (folder + one zip per scene, `kFormat`), `Zip`, `Gif`, `Video` (FFmpeg as its own
   process), `Recovery` (unsaved work), `SafeFile` (never write over a person's file directly).
-- `src/`: `Document` (apply/preview, undo, frame, selection), `Canvas`, `Timeline` (also the list of parts), `MainWindow` (all commands in
+- `src/`: `Document` (apply/preview, undo, frame, selection, chosen frames), `Canvas` (posing; drawing and cutting in `CanvasDraw.cpp`, bending
+  and pulling in `CanvasRig.cpp`), `Panels` (Color, Drawings), `Timeline` (also the list of parts), `MainWindow` (all commands in
   `makeActions`, ids in `m_actions`), `Dialogs`, `Splash`, `Theme` (colors, icons as SVG paths).
 - A frame without a pose uses the last pose before it. A part's position is where its turning point is, in the drawing space of its parent.
-  Attaching (`Part::parent`), slant, opacity and several drawings are in the format and the renderer, but have no controls yet (stages 2 and 3).
+  `Drawing::at` = where the picture lies in the space of its part, so a drawing can grow without anything moving. `Part::anchor` = the spot of the
+  parent a part hangs on (it goes along when the parent bends).
+- `Scene::stand(frame)` = how everything stands in a frame: the way between poses (`Pose::move`), loops and pins are worked out there and nowhere
+  else. `Part::pose(f)` returns a value; change poses through `poseForEdit`, and through `Part::changeRange` when frames are chosen.
+- A reference into `scene.parts` goes stale when the scene was copied in between (lists are shared until changed).
+- The pages of the tool options stand in the order of `Canvas::Tool`.
+- Format 2 (stages 2 to 4); format 1 is still read.
 - Don't use QKeySequence::Undo (on Windows it holds Alt+Backspace too). Never name a member slots or signals.
 - Saved panel arrangements: raise `kLayoutVersion` in MainWindow.cpp when panels change.
 - Checks: `cmake -S . -B build -G Ninja && cmake --build build && QT_QPA_PLATFORM=offscreen build/aspcheck [folder for pictures]`. A new command or
-  feature gets a check there. `ASP_AUTOSAVE_SECONDS` = shorter autosave.
+  feature gets a check there. `ASP_AUTOSAVE_SECONDS` = shorter autosave. One part alone: `ASP_ONLY=studio` (names in `main`), timings: `ASP_ONLY=speed`.
 - Every push to main publishes a release: one pull request for what belongs in one release, and rewrite `installer/whats-new.md` for it.
 - Something new by others needs an entry in resources/licenses/others.html.
 - Installer: `installer/AnimationStationPlus.iss`; raise `AgreementVersion` when the agreement's meaning changes. Silent installs need `/IAGREE`.

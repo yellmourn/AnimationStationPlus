@@ -612,7 +612,10 @@ void Scene::removeFrames(int at, int count)
     const int end = at + count; // the first frame that stays
     auto moved = [&](int f) { return f >= end ? f - count : std::min(f, at); };
     for (Part& p : parts) {
-        if (end <= length && p.lookFrame(end) == end)
+        bool gone = p.poses[p.keyIndex(at)].move != Pose::Hold; // is there anything to take over?
+        for (const Pose& q : std::as_const(p.poses))
+            gone = gone || (q.frame >= at && q.frame < end);
+        if (gone && end <= length && p.lookFrame(end) == end)
             p.poseForEdit(end); // (it takes over from the frames that go)
         QList<Pose> next;
         for (Pose q : std::as_const(p.poses)) {

@@ -398,7 +398,9 @@ void Canvas::mousePressEvent(QMouseEvent* e)
         if (under < 0 || m_tool != Pose || !settings.move || !editable())
             return;
         const Part* part = m_doc->part();
-        if (part->pose(m_doc->frame()).pin != Asp::Pose::Free) { // it stands on its spot: the limb goes along with it
+        // Pinned: it stands on its spot, and dragging finds a new one. (A limb in one picture: only when it is held at its end.)
+        const bool own = part->bend.kind == Asp::Bend::Bones && part->bend.points.size() > 1;
+        if (part->pose(m_doc->frame()).pin != Asp::Pose::Free && (!own || nearJoint(at) == part->bend.points.size() - 1)) {
             startPull(at);
             return;
         }

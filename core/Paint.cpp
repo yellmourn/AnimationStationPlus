@@ -80,11 +80,26 @@ QRect Stroke::add(const QPointF& at, double pressure)
     m_pressure = pressure;
     if (!m_any) {
         m_any = true;
-        m_calm = at;
+        m_calm = m_input = at;
+        m_inputPressure = pressure;
         m_calmPressure = pressure;
         m_last = dot(at, pressure);
         return draw(m_last, m_last);
     }
+    // Calmed by distance, not by time: a fast stroke has few points far apart and would lose its corners otherwise.
+    const QPointF from = m_input;
+    m_input = at;
+    const double was = m_inputPressure;
+    m_inputPressure = pressure;
+    const int n = m_brush.smooth > 0 ? std::clamp(int(std::hypot(at.x() - from.x(), at.y() - from.y()) / (3 * std::max(1e-3, m_brush.unit))), 1, 400) : 1;
+    QRect all;
+    for (int i = 1; i <= n; ++i)
+        all |= step(from + (at - from) * i / n, was + (pressure - was) * i / n);
+    return all;
+}
+
+QRect Stroke::step(const QPointF& at, double pressure)
+{
     const double k = 1.0 / (1 + m_brush.smooth * 0.8);
     m_calm += (at - m_calm) * k;
     m_calmPressure += (pressure - m_calmPressure) * std::max(k, 0.3);
@@ -99,8 +114,8 @@ QRect Stroke::add(const QPointF& at, double pressure)
 QRect Stroke::finish()
 {
     QRect all;
-    for (int i = 0; m_any && i < 60 && std::hypot(m_mouse.x() - m_calm.x(), m_mouse.y() - m_calm.y()) > 0.4; ++i)
-        all |= add(m_mouse, m_pressure);
+    for (int i = 0; m_any && i < 200 && std::hypot(m_mouse.x() - m_calm.x(), m_mouse.y() - m_calm.y()) > 0.4; ++i)
+        all |= step(m_mouse, m_pressure);
     return all;
 }
 

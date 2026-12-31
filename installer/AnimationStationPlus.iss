@@ -2,7 +2,7 @@
 ; An older copy is updated right away, the same version can be repaired or uninstalled, a newer one is left alone.
 
 #ifndef AppVersion
-  #define AppVersion "0.1.0"
+  #define AppVersion "0.4.0"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\dist\AnimationStationPlus"
