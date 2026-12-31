@@ -1,7 +1,11 @@
 #include "Render.h"
 
+#include "Bend.h"
+
 #include <QCache>
 #include <QPainter>
+
+#include <algorithm>
 
 #include <cmath>
 
@@ -49,42 +53,108 @@ void drawPart(QPainter& p, const Drawing& d, const QTransform& t, double opacity
     p.setRenderHint(QPainter::Antialiasing);
     const double k = double(1 << level);
     // (Halving rounds odd sizes up: the reduced picture may cover up to a pixel more than the original.)
-    p.drawImage(QRectF(0, 0, img.width() * k, img.height() * k), img, QRectF(img.rect()));
+    p.drawImage(QRectF(d.at.x(), d.at.y(), img.width() * k, img.height() * k), img, QRectF(img.rect()));
     p.restore();
+}
+
+void drawBent(QPainter& p, const Drawing& d, const Bend& b, const Pose& q, const QTransform& t, double opacity, const QColor& tint = {})
+{
+    if (opacity <= 0 || d.empty())
+        return;
+    // In the pixels of the screen or picture
+    const double ratio = p.device()->devicePixelRatioF();
+    const QTransform pixels = p.transform() * QTransform::fromScale(ratio, ratio);
+    QRectF seen(0, 0, p.device()->width() * ratio, p.device()->height() * ratio);
+    if (p.hasClipping())
+        seen &= pixels.mapRect(p.clipBoundingRect());
+    QPoint origin;
+    QImage img = Bending::draw(d, Bending::mesh(d, b, q), t * pixels, seen.toAlignedRect(), &origin);
+    if (img.isNull())
+        return;
+    if (tint.isValid())
+        img = tinted(img, tint);
+    img.setDevicePixelRatio(ratio);
+    p.save();
+    p.resetTransform();
+    p.setOpacity(p.opacity() * opacity);
+    p.drawImage(QPointF(origin) / ratio, img);
+    p.restore();
+}
+
+void drawAny(QPainter& p, const Part& part, const Pose& q, const QTransform& t, double strength, bool plain, const QColor& tint = {})
+{
+    if (q.drawing < 0 || q.drawing >= part.drawings.size() || part.drawings[q.drawing]->empty())
+        return;
+    const Drawing& d = *part.drawings[q.drawing];
+    const double opacity = std::clamp(q.opacity, 0.0, 1.0) * strength;
+    if (!plain && Bending::isBent(part.bend, q))
+        drawBent(p, d, part.bend, q, t, opacity, tint);
+    else
+        drawPart(p, d, t, opacity, tint);
+}
+
+bool sameLook(const Pose& a, const QTransform& ta, const Pose& b, const QTransform& tb)
+{
+    const double k[] = {ta.m11() - tb.m11(), ta.m12() - tb.m12(), ta.m21() - tb.m21(), ta.m22() - tb.m22()};
+    for (double v : k)
+        if (std::abs(v) > 1e-6)
+            return false;
+    return a.drawing == b.drawing && a.opacity == b.opacity && a.bend == b.bend && std::hypot(ta.dx() - tb.dx(), ta.dy() - tb.dy()) < 1e-4;
 }
 
 } // namespace
 
+QList<Ghost> ghosts(const Scene& s, const Stand& now, int part, int frame, int before, int after)
+{
+    QList<Ghost> out;
+    const Part& p = s.parts[part];
+    auto side = [&](int step, int count) {
+        QList<Ghost> found;
+        for (int k = 1; k <= count; ++k) {
+            const int f = frame + step * k;
+            if (f < 1 || f > s.length)
+                break;
+            if (!p.visible(f))
+                continue;
+            const Stand t = s.stand(f);
+            bool seen = p.visible(frame) && sameLook(now.pose[part], now.to[part], t.pose[part], t.to[part]);
+            for (const Ghost& g : std::as_const(found))
+                seen = seen || sameLook(g.pose, g.to, t.pose[part], t.to[part]);
+            if (!seen)
+                found.append({f, step < 0, 0.55 - 0.3 * (k - 1) / std::max(1, count), t.pose[part], t.to[part]});
+        }
+        std::reverse(found.begin(), found.end());
+        out += found;
+    };
+    side(-1, before);
+    side(1, after);
+    return out;
+}
+
 void drawFrame(QPainter& p, const Scene& s, int frame, const QSize& size, const RenderOptions& o)
 {
-    if (o.background)
+    if (o.background && o.which != RenderOptions::Above)
         p.fillRect(QRect(QPoint(0, 0), size), s.background);
-    for (int i = int(s.parts.size()) - 1; i >= 0; --i) {
+    const Stand now = s.stand(frame);
+    bool before = true; // still behind the one in the middle
+    for (int i : s.order(now)) {
         const Part& part = s.parts[i];
+        const bool middle = o.which != RenderOptions::All && part.id == o.middle;
+        if (middle)
+            before = false;
+        if ((o.which == RenderOptions::Below && !before && !middle) || (o.which == RenderOptions::Above && (before || middle)))
+            continue;
         if (part.hidden || (!o.only.isEmpty() && !o.only.contains(part.id)))
             continue;
-        if (part.onion && (o.onionBefore > 0 || o.onionAfter > 0)) {
-            auto ghost = [&](int f, const QColor& c, double strength) {
-                if (part.visible(f))
-                    if (const Drawing* d = part.drawing(f))
-                        drawPart(p, *d, s.transform(i, f), s.opacity(i, f) * strength, c);
-            };
-            const int now = part.poseIndex(frame);
-            // Held poses look the same in every frame: one copy for each pose is enough, the farthest first.
-            for (int k = 0; k < now; ++k)
-                if (part.poses[k + 1].frame > frame - o.onionBefore) {
-                    const int f = std::max(part.poses[k].frame, frame - o.onionBefore);
-                    ghost(f, QColor(0x2f, 0xb8, 0x6a), 0.55 - 0.3 * (frame - f - 1) / std::max(1, o.onionBefore));
-                }
-            for (int k = int(part.poses.size()) - 1; k > now; --k)
-                if (part.poses[k].frame <= std::min(s.length, frame + o.onionAfter)) {
-                    const int f = part.poses[k].frame;
-                    ghost(f, QColor(0xe5, 0x48, 0x4d), 0.55 - 0.3 * (f - frame - 1) / std::max(1, o.onionAfter));
-                }
-        }
-        if (part.visible(frame))
-            if (const Drawing* d = part.drawing(frame))
-                drawPart(p, *d, s.transform(i, frame), s.opacity(i, frame));
+        const bool plain = part.id == o.plain;
+        if (part.onion && (o.onionBefore > 0 || o.onionAfter > 0))
+            for (const Ghost& g : ghosts(s, now, i, frame, o.onionBefore, o.onionAfter)) {
+                const DrawingPtr d = part.drawings.value(g.pose.drawing);
+                const QTransform aside = d && !o.traced.isEmpty() ? o.traced.value(part.id + '/' + d->id) : QTransform();
+                drawAny(p, part, g.pose, g.to * aside, g.strength, plain, g.before ? QColor(0x2f, 0xb8, 0x6a) : QColor(0xe5, 0x48, 0x4d));
+            }
+        if (part.visible(frame) && !middle)
+            drawAny(p, part, now.pose[i], now.to[i], 1, plain);
     }
 }
 
@@ -102,17 +172,28 @@ QImage renderFrame(const Scene& s, int frame, const QSize& size, const QSize& ou
     return img;
 }
 
+bool drawnAt(const Drawing& d, const Bend& b, const Pose& p, const QPointF& at)
+{
+    QPointF q = at;
+    if (Bending::isBent(b, p) && !Bending::mesh(d, b, p).find(at, &q))
+        return false;
+    const QPoint px = QPoint(int(std::floor(q.x())), int(std::floor(q.y()))) - d.at;
+    return d.image.rect().contains(px) && qAlpha(d.image.pixel(px)) > 16;
+}
+
 int partAt(const Scene& s, int frame, const QPointF& at, const QSet<QString>& only)
 {
-    for (int i = 0; i < s.parts.size(); ++i) {
+    const Stand now = s.stand(frame);
+    const QList<int> order = s.order(now);
+    for (int k = int(order.size()) - 1; k >= 0; --k) {
+        const int i = order[k];
         const Part& part = s.parts[i];
         if (part.hidden || part.locked || !part.visible(frame) || (!only.isEmpty() && !only.contains(part.id)))
             continue;
         const Drawing* d = part.drawing(frame);
         bool ok = false;
-        const QPointF q = s.transform(i, frame).inverted(&ok).map(at);
-        const QPoint px(int(std::floor(q.x())), int(std::floor(q.y())));
-        if (d && ok && d->image.rect().contains(px) && qAlpha(d->image.pixel(px)) > 16)
+        const QPointF q = now.to[i].inverted(&ok).map(at);
+        if (d && ok && drawnAt(*d, part.bend, now.pose[i], q))
             return i;
     }
     return -1;

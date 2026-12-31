@@ -8,7 +8,7 @@
 #include "Model.h"
 
 namespace Asp::ProjectFile {
-constexpr int kFormat = 1; // raise it when an older program could no longer read the files correctly
+constexpr int kFormat = 2; // raise it when an older program could no longer read the files correctly
 inline const char* const kSuffix = "asplus";
 
 // `file` = the .asplus file; its folder has to exist.

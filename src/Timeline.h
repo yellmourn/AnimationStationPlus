@@ -31,6 +31,7 @@ signals:
     void frameWidthChanged(int px);
     void menuWanted(const QPoint& globalPos, bool onFrames);
     void filesDropped(const QStringList& files);
+    void say(const QString& text);
 
 protected:
     void paintEvent(QPaintEvent*) override;
@@ -51,7 +52,7 @@ private:
         int part;
         int value; // -1 = the part itself, 0 position, 1 size, 2 angle
     };
-    enum Drag { None, Scrub, Before, After, Length, MovePose, First, Last, Reorder };
+    enum Drag { None, Scrub, Before, After, Length, MovePose, First, Last, Reorder, Range };
     void rebuild();
     void updateScroll();
     int rowAt(int y) const;
@@ -72,7 +73,7 @@ private:
     Drag m_drag = None;
     bool m_moved = false;
     QPoint m_from;
-    int m_fromFrame = 0, m_dropAt = -1;
+    int m_fromFrame = 0, m_dropAt = -1, m_dropOn = -1;
     QString m_part;
     Asp::Project m_start;
 };

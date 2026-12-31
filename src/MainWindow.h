@@ -16,6 +16,9 @@ class QComboBox;
 class QDockWidget;
 class QDoubleSpinBox;
 class QLabel;
+class QCheckBox;
+class ColorPanel;
+class DrawingsPanel;
 class QSlider;
 class QSpinBox;
 class QStackedWidget;
@@ -38,6 +41,8 @@ public:
 
     void openFile(const QString& file);         // a project or pictures
     int importPictures(const QStringList& files); // how many came in
+    int importLayers(const QString& file, bool ask = true); // a .psd file
+    void importDrawings(const QStringList& files); // more drawings for the selected part
     void offerRecovery();
     bool saveTo(const QString& file);
     void autosaveNow();
@@ -58,7 +63,17 @@ private:
     QWidget* makePose();
     QWidget* makeTimeline();
     QDockWidget* dock(const QString& id, const QString& title, QWidget* inside);
-    void defaultLayout();
+    void defaultLayout() { layout(false); }
+    void layout(bool drawing);
+    QWidget* drawPage(int brush);
+    void setColor(const QColor& c);
+    void say(const QString& text);
+    QList<int> chosen() const; // the selected part, and with "family" on everything attached to it
+    void newDrawing(bool copy);
+    void between(int percent);
+    void setBend(Asp::Bend::Kind kind);
+    void refreshRig();
+    void makeCharacterActions();
     void fillLayouts();
     void refreshIcons();
     void refreshState();  // titles, what can be used
@@ -90,6 +105,26 @@ private:
     QLabel *m_zoomText = nullptr, *m_where = nullptr, *m_hint = nullptr, *m_lengthText = nullptr, *m_poseTitle = nullptr;
     QDoubleSpinBox *m_x = nullptr, *m_y = nullptr, *m_w = nullptr, *m_hgt = nullptr, *m_angle = nullptr, *m_px = nullptr, *m_py = nullptr;
     QSlider* m_width = nullptr;
+    QDoubleSpinBox *m_slant = nullptr, *m_opacity = nullptr, *m_order = nullptr;
+    QComboBox *m_parent = nullptr, *m_way = nullptr;
+    QSlider* m_between = nullptr;
+    QCheckBox* m_pinned = nullptr;
+    QLabel* m_rangeText = nullptr;
+    ColorPanel* m_color = nullptr;
+    DrawingsPanel* m_drawings = nullptr;
+    QMenu *m_attach = nullptr;
+    QWidget *m_bendNone = nullptr, *m_bendSome = nullptr;
+    QLabel* m_bendText = nullptr;
+    QCheckBox* m_setUp = nullptr;
+    QSlider* m_stiff = nullptr;
+    QTimer m_sayTimer;
+    QString m_said;
+    struct Copied {
+        QString id;
+        QList<Asp::Pose> poses;
+    };
+    QList<Copied> m_copied;
+    int m_copiedLength = 0;
     bool m_filling = false, m_onion = true, m_shown = false;
 
     QTimer m_play;

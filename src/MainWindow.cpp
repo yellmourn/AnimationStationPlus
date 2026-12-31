@@ -1,6 +1,7 @@
 #include "MainWindow.h"
 
 #include "Dialogs.h"
+#include "Panels.h"
 #include "ProjectFile.h"
 #include "Theme.h"
 #include "Timeline.h"
@@ -8,6 +9,7 @@
 #include <QActionGroup>
 #include <QCheckBox>
 #include <QCloseEvent>
+#include <QComboBox>
 #include <QColorDialog>
 #include <QColorSpace>
 #include <QDesktopServices>
@@ -22,6 +24,8 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QSignalBlocker>
 #include <QSettings>
 #include <QSlider>
 #include <QSpinBox>
@@ -39,9 +43,8 @@
 using namespace Asp;
 
 namespace {
-constexpr int kLayoutVersion = 1; // raise it when panels change: saved arrangements from before are then left alone
-const char* const kPictures = "Pictures (*.png *.jpg *.jpeg *.webp *.bmp)";
-const char* const kPartColors[] = {"#e8a33d", "#5aa9e6", "#58b27a", "#a58be0", "#e57a8c", "#4fc1c0", "#c9b458", "#b98a68"};
+constexpr int kLayoutVersion = 2; // raise it when panels change: saved arrangements from before are then left alone
+const char* const kPictures = "Pictures (*.png *.jpg *.jpeg *.webp *.bmp *.psd *.psb)";
 
 // The head of a panel, looking like a tab. Presses go through to the panel, so it can be dragged by it.
 class PanelHead : public QWidget
@@ -51,7 +54,7 @@ public:
     {
         setObjectName("header");
         setAttribute(Qt::WA_StyledBackground);
-        auto* tab = new QWidget;
+        auto* tab = m_tab = new QWidget;
         tab->setObjectName("tab");
         tab->setAttribute(Qt::WA_StyledBackground);
         auto* close = new QToolButton;
@@ -64,14 +67,46 @@ public:
         auto* in = new QHBoxLayout(tab);
         in->setContentsMargins(12, 1, 4, 1);
         in->setSpacing(8);
-        in->addWidget(new QLabel(d->windowTitle()));
+        m_name = new QLabel(d->windowTitle());
+        in->addWidget(m_name);
         in->addWidget(close);
         auto* l = new QHBoxLayout(this);
         l->setContentsMargins(0, 0, 0, 0);
-        l->addWidget(tab);
         l->addStretch();
+        l->insertWidget(0, tab);
     }
+    // Behind other panels its name already stands on the tabs: only a bar to drag it by and the cross stay.
+    void setTabbed(bool on)
+    {
+        m_name->setVisible(!on);
+        m_tab->setObjectName(on ? "" : "tab");
+        m_tab->layout()->setContentsMargins(on ? 4 : 12, on ? 0 : 1, 4, on ? 0 : 1);
+        auto* l = static_cast<QHBoxLayout*>(layout());
+        l->setStretch(0, 0);
+        l->removeWidget(m_tab);
+        l->insertWidget(on ? 1 : 0, m_tab);
+        setStyleSheet(on ? "#header { background: palette(window); }" : "");
+        m_tab->style()->unpolish(m_tab);
+        m_tab->style()->polish(m_tab);
+    }
+
+private:
+    QWidget* m_tab;
+    QLabel* m_name;
 };
+
+// Panels scroll when there isn't room for all of them: the window has to fit on small screens.
+QScrollArea* scrolled(QWidget* w)
+{
+    auto* s = new QScrollArea;
+    s->setFrameShape(QFrame::NoFrame);
+    s->setWidgetResizable(true);
+    s->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    s->setMinimumHeight(70);
+    s->setWidget(w);
+    s->setMinimumWidth(std::min(300, w->minimumSizeHint().width() + 16));
+    return s;
+}
 
 QLabel* muted(const QString& t)
 {
@@ -97,6 +132,20 @@ MainWindow::MainWindow(const QString& recoveryRoot) : m_doc(new Document(this)),
     QImageReader::setAllocationLimit(2048);
     m_canvas = new Canvas(m_doc);
     m_timeline = new Timeline(m_doc);
+    {
+        QSettings s;
+        for (int i = 0; i < 3; ++i) {
+            auto& b = m_canvas->settings.brush[i];
+            const QString k = QString("brush/%1/").arg(i);
+            b.size = s.value(k + "size", b.size).toDouble();
+            b.opacity = s.value(k + "opacity", b.opacity).toDouble();
+            b.hardness = s.value(k + "hardness", b.hardness).toDouble();
+            b.smooth = s.value(k + "smooth", b.smooth).toInt();
+            b.pressureSize = s.value(k + "pressureSize", b.pressureSize).toBool();
+            b.pressureOpacity = s.value(k + "pressureOpacity", b.pressureOpacity).toBool();
+        }
+        m_canvas->settings.detail = s.value("brush/detail", 2).toInt();
+    }
     makeActions();
     makeToolBar();
     makePanels();
@@ -106,10 +155,21 @@ MainWindow::MainWindow(const QString& recoveryRoot) : m_doc(new Document(this)),
     connect(m_doc, &Document::changed, this, &MainWindow::refreshState);
     connect(m_doc, &Document::stateChanged, this, &MainWindow::refreshState);
     connect(m_doc, &Document::selectionChanged, this, &MainWindow::refreshState);
+    // What was said belongs to what was done before
+    connect(m_doc, &Document::frameChanged, this, [this] { m_said.clear(); });
+    connect(m_doc, &Document::selectionChanged, this, [this] { m_said.clear(); });
     connect(m_doc, &Document::frameChanged, this, &MainWindow::refreshFrame);
     connect(m_canvas, &Canvas::zoomChanged, this, &MainWindow::refreshFrame);
     connect(m_canvas, &Canvas::toolChanged, this, &MainWindow::refreshFrame);
     connect(m_canvas, &Canvas::filesDropped, this, [this](const QStringList& f) { f.size() == 1 ? openFile(f[0]) : void(importPictures(f)); });
+    connect(m_canvas, &Canvas::say, this, &MainWindow::say);
+    connect(m_timeline, &Timeline::say, this, &MainWindow::say);
+    connect(m_canvas, &Canvas::colorPicked, this, &MainWindow::setColor);
+    connect(m_canvas, &Canvas::jointChanged, this, &MainWindow::refreshRig);
+    connect(m_doc, &Document::rangeChanged, this, &MainWindow::refreshFrame);
+    connect(m_canvas, &Canvas::toolChanged, this, [this] { say({}); });
+    m_sayTimer.setSingleShot(true);
+    connect(&m_sayTimer, &QTimer::timeout, this, [this] { say({}); });
     connect(m_timeline, &Timeline::filesDropped, this, [this](const QStringList& f) { importPictures(f); });
     connect(m_timeline, &Timeline::onionChanged, this, [this](int b, int a) {
         m_canvas->setOnion(m_onion, b, a);
@@ -125,6 +185,7 @@ MainWindow::MainWindow(const QString& recoveryRoot) : m_doc(new Document(this)),
     QSettings s;
     m_timeline->setOnion(true, s.value("view/onionBefore", 4).toInt(), s.value("view/onionAfter", 2).toInt());
     m_canvas->setOnion(true, m_timeline->onionBefore(), m_timeline->onionAfter());
+    setColor(QColor(s.value("brush/color", "#20262b").toString()));
     resize(1440, 900);
     if (s.contains("window/geometry"))
         restoreGeometry(s.value("window/geometry").toByteArray());
@@ -183,7 +244,14 @@ void MainWindow::editPose(const QString& name, const QString& key, const std::fu
         return;
     const int i = m_doc->selected(), f = m_doc->frame();
     editScene(name, [&](Project& n) {
-        change(n.scenes[0].parts[i].poseForEdit(f));
+        Part& to = n.scenes[0].parts[i];
+        const Part before = to;
+        change(to.poseForEdit(f));
+        if (m_doc->inRange(f)) { // in every chosen frame
+            const Asp::Pose is = to.poseForEdit(f);
+            to = before;
+            to.changeRange(m_doc->rangeFrom(), m_doc->rangeTo(), n.scenes[0].length, before.pose(f), is);
+        }
         return true;
     }, key.isEmpty() ? key : QString("%1/%2/%3").arg(key).arg(i).arg(f));
 }
@@ -286,21 +354,35 @@ void MainWindow::makeActions()
         const int i = m_doc->selected();
         if (i < 0)
             return;
-        Part copy = m_doc->scene().parts[i];
-        copy.id = newId();
-        copy.name += " copy";
+        // With everything attached to it, in the same order
+        const Scene& s = m_doc->scene();
+        QList<int> all = s.family(i);
+        std::sort(all.begin(), all.end());
+        QHash<QString, QString> ids;
+        for (int k : all)
+            ids.insert(s.parts[k].id, newId());
+        QList<Part> copies;
+        for (int k : all) {
+            Part copy = s.parts[k];
+            copy.id = ids.value(copy.id);
+            copy.parent = ids.value(copy.parent, copy.parent);
+            copy.name += " copy";
+            copies.append(copy);
+        }
+        const int at = all.first();
         editScene("Duplicate Part", [&](Project& p) {
-            p.scenes[0].parts.insert(i, copy);
+            for (int k = int(copies.size()) - 1; k >= 0; --k)
+                p.scenes[0].parts.insert(at, copies[k]);
             return true;
         });
-        m_doc->select(copy.id);
+        m_doc->select(ids.value(s.parts[i].id, copies.first().id));
     });
     add("delete", "D&elete Part", "minus", {QKeySequence("Delete")}, [this] {
         const int i = m_doc->selected();
         if (i < 0 || m_doc->part()->locked)
             return;
         editScene("Delete Part", [i](Project& p) {
-            p.scenes[0].parts.removeAt(i);
+            p.scenes[0].removePart(i);
             return true;
         });
         const auto& parts = m_doc->scene().parts;
@@ -326,10 +408,18 @@ void MainWindow::makeActions()
     });
     add("pose-reset", "Re&set Pose", {}, {}, [this] {
         const QSize s = m_doc->project().size;
-        editPose("Reset Pose", {}, [s](Asp::Pose& p) {
-            p.pos = QPointF(s.width() / 2.0, s.height() / 2.0);
+        const Part* part = m_doc->part();
+        // An attached part goes back to its joint, a drawing back to its own size.
+        const QPointF home = part && !part->parent.isEmpty() ? part->anchor : QPointF(s.width() / 2.0, s.height() / 2.0);
+        const Asp::Pose first = part ? part->poses.first() : Asp::Pose();
+        const bool own = part && (!part->parent.isEmpty() || !part->pivotSet || part->drawings.size() > 1 || part->name.startsWith("Drawing "));
+        editPose("Reset Pose", {}, [&](Asp::Pose& p) {
+            p.pos = home;
             p.angle = p.slant = 0;
-            p.sx = p.sy = p.opacity = 1;
+            p.sx = own ? std::abs(first.sx) : 1;
+            p.sy = own ? std::abs(first.sy) : 1;
+            p.opacity = 1;
+            p.bend.clear();
         });
     });
     add("pose-prev", "&Previous Pose", "key-prev", {QKeySequence("Shift+,"), QKeySequence("<")}, [this] { jumpPose(-1); });
@@ -376,12 +466,22 @@ void MainWindow::makeActions()
     });
     add("about", "&About AnimationStationPlus", {}, {}, [this] { AboutDialog(this).exec(); });
 
+    makeCharacterActions();
     m_tools = new QActionGroup(this);
     const struct {
         const char *id, *name, *icon, *key;
         Canvas::Tool tool;
     } tools[] = {{"tool-pose", "Pose: move, turn and resize a part", "pose", "V", Canvas::Pose},
                  {"tool-pivot", "Turning point: the spot a part turns around", "pivot", "P", Canvas::Pivot},
+                 {"tool-reach", "Pull: drag a hand or foot and the limb follows", "reach", "R", Canvas::Reach},
+                 {"tool-bend", "Bend: grid, pins or bones", "bend", "D", Canvas::Bend},
+                 {"tool-cut", "Cut out: draw around a piece to make it a part of its own", "cut", "C", Canvas::Cut},
+                 {"tool-brush", "Brush", "brush", "B", Canvas::Brush},
+                 {"tool-pencil", "Pencil", "pencil", "N", Canvas::Pencil},
+                 {"tool-eraser", "Eraser", "eraser", "E", Canvas::Eraser},
+                 {"tool-fill", "Fill an area with color", "fill", "F", Canvas::Fill},
+                 {"tool-pick", "Pick a color from the picture", "pick", "I", Canvas::Pick},
+                 {"tool-trace", "Shift and trace: move a faint copy aside to trace it", "trace", "T", Canvas::Trace},
                  {"tool-hand", "Hand: move the view", "hand", "H", Canvas::Hand},
                  {"tool-zoom", "Zoom: click to come closer, right-click to go back", "zoom", "Z", Canvas::Zoom}};
     for (const auto& t : tools) {
@@ -394,6 +494,267 @@ void MainWindow::makeActions()
         m_tools->addAction(a);
     }
     m_actions["tool-pose"]->setChecked(true);
+}
+
+void MainWindow::makeCharacterActions()
+{
+    // Parts
+    add("new-part", "&New Drawing", "page", {QKeySequence("Ctrl+Shift+N")}, [this] {
+        int n = 1;
+        for (const Part& p : m_doc->scene().parts)
+            n += p.name.startsWith("Drawing ");
+        const Part fresh = m_doc->project().drawingPart(QString("Drawing %1").arg(n), m_canvas->settings.detail);
+        editScene("New Drawing", [&](Project& p) {
+            p.scenes[0].parts.prepend(fresh);
+            return true;
+        });
+        m_doc->select(fresh.id);
+        if (!Canvas::draws(m_canvas->tool()))
+            m_actions.value("tool-brush")->trigger();
+    });
+    add("import-drawings", "Import Pictures as &Drawings of This Part…", {}, {}, [this] {
+        QSettings s;
+        const QStringList f = QFileDialog::getOpenFileNames(this, "Import Drawings", settingsDir(s, "paths/pictures", QStandardPaths::PicturesLocation), "Pictures (*.png *.jpg *.jpeg *.webp *.bmp)");
+        if (!f.isEmpty())
+            importDrawings(f);
+    });
+    add("detach", "D&etach", {}, {}, [this] {
+        const int i = m_doc->selected();
+        if (i >= 0 && !m_doc->part()->locked)
+            editScene("Detach Part", [&](Project& p) {
+                p.scenes[0].attach(i, -1, m_doc->frame(), true);
+                return true;
+            });
+    });
+    add("select-up", "Go to the Part It Is Attached &To", {}, {QKeySequence("Ctrl+Up")}, [this] {
+        if (const int i = m_doc->selected(); i >= 0 && m_doc->scene().parentOf(i) >= 0)
+            m_doc->select(m_doc->scene().parts[m_doc->scene().parentOf(i)].id);
+    });
+    add("select-down", "Go to a Part Attached to T&his One", {}, {QKeySequence("Ctrl+Down")}, [this] {
+        if (const Part* now = m_doc->part())
+            for (const Part& p : m_doc->scene().parts)
+                if (p.parent == now->id)
+                    return m_doc->select(p.id);
+    });
+    add("front-here", "In F&ront from This Frame On", {}, {QKeySequence("Ctrl+Shift+]")}, [this] { editPose("In Front", {}, [](Asp::Pose& p) { ++p.order; }); });
+    add("behind-here", "Behi&nd from This Frame On", {}, {QKeySequence("Ctrl+Shift+[")}, [this] { editPose("Behind", {}, [](Asp::Pose& p) { --p.order; }); });
+    // Drawings
+    add("drawing-new", "&New Drawing in This Frame", "page", {QKeySequence("F7")}, [this] { newDrawing(false); });
+    add("drawing-copy", "&Copy of the Drawing in This Frame", "copy", {QKeySequence("Shift+F7")}, [this] { newDrawing(true); });
+    add("drawing-rename", "&Rename Drawing…", {}, {}, [this] {
+        const Part* p = m_doc->part();
+        if (!p)
+            return;
+        const int i = m_doc->selected(), d = p->drawingIndex(m_doc->frame());
+        bool ok = false;
+        const QString name = QInputDialog::getText(this, "Rename Drawing", "Name", QLineEdit::Normal, p->drawings[d]->name, &ok).trimmed();
+        if (ok && !name.isEmpty())
+            editScene("Rename Drawing", [&](Project& n) {
+                n.scenes[0].parts[i].replaceDrawing(d, p->drawings[d]->renamed(name));
+                return true;
+            });
+    });
+    add("drawing-delete", "&Delete Drawing", "minus", {}, [this] {
+        const int i = m_doc->selected();
+        if (i >= 0 && !m_doc->part()->locked && m_doc->part()->drawings.size() > 1)
+            editScene("Delete Drawing", [&](Project& p) {
+                Part& part = p.scenes[0].parts[i];
+                part.removeDrawing(part.drawingIndex(m_doc->frame()));
+                return true;
+            });
+    });
+    auto swap = [this](int by) {
+        const Part* p = m_doc->part();
+        if (!p || p->locked || p->drawings.size() < 2)
+            return;
+        const int i = m_doc->selected(), n = int(p->drawings.size()), d = (p->drawingIndex(m_doc->frame()) + by + n) % n;
+        editScene("Swap Drawing", [&](Project& q) {
+            q.scenes[0].parts[i].setDrawing(m_doc->frame(), d);
+            return true;
+        });
+    };
+    add("drawing-prev", "&Previous Drawing", {}, {QKeySequence("PgUp")}, [swap] { swap(-1); });
+    add("drawing-next", "N&ext Drawing", {}, {QKeySequence("PgDown")}, [swap] { swap(1); });
+    add("brush-smaller", "&Smaller Brush", {}, {QKeySequence("[")}, [this] { m_canvas->changeBrushSize(1 / 1.15); });
+    add("brush-larger", "&Larger Brush", {}, {QKeySequence("]")}, [this] { m_canvas->changeBrushSize(1.15); });
+    // Poses
+    add("copy", "&Copy Pose", "copy", {QKeySequence("Ctrl+C")}, [this] {
+        const int from = m_doc->rangeFrom() ? m_doc->rangeFrom() : m_doc->frame(), to = m_doc->rangeFrom() ? m_doc->rangeTo() : from;
+        m_copied.clear();
+        m_copiedLength = to - from + 1;
+        for (int i : chosen())
+            m_copied.append({m_doc->scene().parts[i].id, m_doc->scene().parts[i].strip(from, to)});
+        if (!m_copied.isEmpty())
+            say(m_copiedLength > 1 ? QString("Copied frames %1 to %2. Go to another frame and paste them.").arg(from).arg(to) : QString("Pose copied. Go to another frame and paste it."));
+        refreshState();
+    });
+    add("paste", "&Paste Pose", {}, {QKeySequence("Ctrl+V")}, [this] {
+        const int f = m_doc->frame();
+        editScene(m_copiedLength > 1 ? "Paste Frames" : "Paste Pose", [&](Project& p) {
+            Scene& s = p.scenes[0];
+            bool any = false;
+            if (m_copiedLength > 1 && f + m_copiedLength - 1 > s.length)
+                s.setLength(f + m_copiedLength - 1);
+            for (const Copied& c : std::as_const(m_copied)) {
+                int i = s.indexOf(c.id);
+                QList<Asp::Pose> strip = c.poses;
+                if (m_copied.size() == 1 && m_doc->selected() >= 0 && i != m_doc->selected()) { // on another part: only how it stands
+                    i = m_doc->selected();
+                    for (Asp::Pose& q : strip) {
+                        q.drawing = s.parts[i].drawingIndex(f);
+                        q.bend.clear();
+                        q.pin = Asp::Pose::Free;
+                    }
+                }
+                if (i < 0 || s.parts[i].locked)
+                    continue;
+                for (Asp::Pose& q : strip)
+                    q.drawing = std::clamp(q.drawing, 0, int(s.parts[i].drawings.size()) - 1);
+                if (m_copiedLength == 1) {
+                    Asp::Pose& q = s.parts[i].poseForEdit(f);
+                    const auto way = q.move;
+                    const int at = q.frame;
+                    q = strip.first();
+                    q.frame = at;
+                    q.move = way;
+                } else {
+                    s.parts[i].lay(strip, f, m_copiedLength, s.length);
+                }
+                any = true;
+            }
+            return any;
+        });
+    });
+    add("repeat", "Repeat &Chosen Frames…", {}, {}, [this] {
+        const int from = m_doc->rangeFrom(), to = m_doc->rangeTo(), n = to - from + 1;
+        if (!from)
+            return;
+        bool ok = false;
+        const int times = QInputDialog::getInt(this, "Repeat Frames", QString("Frames %1 to %2, how many more times?").arg(from).arg(to), 2, 1, 1000, 1, &ok);
+        if (!ok)
+            return;
+        editScene("Repeat Frames", [&](Project& p) {
+            Scene& s = p.scenes[0];
+            s.setLength(std::max(s.length, std::min(100000, to + n * times)));
+            for (int i : chosen())
+                if (!s.parts[i].locked) {
+                    const auto strip = s.parts[i].strip(from, to);
+                    for (int k = 1; k <= times && to + n * k <= s.length; ++k)
+                        s.parts[i].lay(strip, from + n * k, n, s.length);
+                }
+            return true;
+        });
+    });
+    add("to-frames", "Turn Smooth Movement into &Frames", {}, {}, [this] {
+        const int from = m_doc->rangeFrom() ? m_doc->rangeFrom() : 1, to = m_doc->rangeFrom() ? m_doc->rangeTo() : m_doc->scene().length;
+        editScene("Turn into Frames", [&](Project& p) {
+            for (int i : chosen())
+                if (!p.scenes[0].parts[i].locked)
+                    p.scenes[0].parts[i].toFrames(from, to);
+            return true;
+        });
+        say("Every frame has a pose of its own now, so you can correct each one by hand.");
+    });
+    add("choose-all", "Choose &All Frames", {}, {QKeySequence("Ctrl+A")}, [this] { m_doc->setRange(1, m_doc->scene().length); });
+    add("choose-none", "Choose N&o Frames", {}, {QKeySequence("Ctrl+Shift+A")}, [this] { m_doc->setRange(0, 0); });
+    add("frame-insert", "&Insert a Frame", {}, {QKeySequence("F5")}, [this] {
+        editScene("Insert Frame", [&](Project& p) {
+            p.scenes[0].insertFrames(m_doc->frame(), 1);
+            return true;
+        });
+    });
+    add("frame-remove", "Take &Out This Frame", {}, {QKeySequence("Shift+F5")}, [this] {
+        const int from = m_doc->rangeFrom() ? m_doc->rangeFrom() : m_doc->frame(), n = m_doc->rangeFrom() ? m_doc->rangeTo() - from + 1 : 1;
+        if (m_doc->scene().length <= n)
+            return;
+        editScene("Take Out Frames", [&](Project& p) {
+            p.scenes[0].removeFrames(from, n);
+            return true;
+        });
+        m_doc->setRange(0, 0);
+    });
+    add("pin", "&Pin to This Spot", "pin", {QKeySequence("K")}, [this] {
+        const int i = m_doc->selected();
+        if (i < 0 || m_doc->part()->locked)
+            return;
+        const bool on = m_doc->part()->pose(m_doc->frame()).pin == Asp::Pose::Free;
+        editScene(on ? "Pin" : "Take Pin Out", [&](Project& p) {
+            p.scenes[0].setPin(i, m_doc->frame(), on);
+            return true;
+        });
+        say(on ? "Pinned: it stays on this spot while you move the body." : "The pin is out from this frame on.");
+    });
+    auto* family = add("family", "Include What Is &Attached", "link", {}, {});
+    family->setCheckable(true);
+    family->setToolTip("Copy, paste, add poses and in-between for everything attached to this part too");
+    family->setChecked(QSettings().value("view/family", false).toBool());
+    connect(family, &QAction::toggled, this, [](bool on) { QSettings().setValue("view/family", on); });
+}
+
+QList<int> MainWindow::chosen() const
+{
+    const int i = m_doc->selected();
+    if (i < 0)
+        return {};
+    return m_actions.value("family")->isChecked() ? m_doc->scene().family(i) : QList<int>{i};
+}
+
+void MainWindow::newDrawing(bool copy)
+{
+    const Part* now = m_doc->part();
+    if (!now) {
+        if (!copy)
+            m_actions.value("new-part")->trigger();
+        return;
+    }
+    if (now->locked)
+        return;
+    const int i = m_doc->selected(), f = m_doc->frame();
+    editScene(copy ? "Copy Drawing" : "New Drawing", [&](Project& n) {
+        Part& p = n.scenes[0].parts[i];
+        const Drawing& old = *p.drawings[p.drawingIndex(f)];
+        const QString name = QString::number(p.drawings.size() + 1);
+        QImage none(1, 1, QImage::Format_ARGB32_Premultiplied);
+        none.fill(Qt::transparent);
+        p.drawings.append(copy ? old.renamed(name) : Drawing::fromImage(name, none, {}, p.pivot.toPoint()));
+        // Only from here to the next pose: a new drawing doesn't take over frames that were posed by hand later.
+        p.setDrawing(f, int(p.drawings.size()) - 1);
+        return true;
+    });
+    if (!copy && !Canvas::draws(m_canvas->tool()))
+        m_actions.value("tool-brush")->trigger();
+}
+
+void MainWindow::between(int percent)
+{
+    const int f = m_doc->frame();
+    editScene("In-between Pose", [&](Project& p) {
+        bool any = false;
+        for (int i : chosen())
+            if (!p.scenes[0].parts[i].locked)
+                any = p.scenes[0].parts[i].between(f, percent / 100.0) || any;
+        return any;
+    }, QString("between%1/%2").arg(m_doc->selected()).arg(f));
+}
+
+void MainWindow::setColor(const QColor& c)
+{
+    m_canvas->settings.color = c;
+    if (m_color)
+        m_color->setColor(c);
+    for (Swatches* s : findChildren<Swatches*>())
+        s->setCurrent(c);
+    QSettings().setValue("brush/color", c.name());
+}
+
+void MainWindow::say(const QString& t)
+{
+    m_said = t;
+    if (t.isEmpty())
+        m_sayTimer.stop();
+    else
+        m_sayTimer.start(9000);
+    refreshFrame();
 }
 
 void MainWindow::makeMenus()
@@ -418,11 +779,36 @@ void MainWindow::makeMenus()
             m_recent->addAction("No projects yet")->setEnabled(false);
     });
     fill(file, {"-", "save", "save-as", "-", "import", "export", "-", "exit"});
-    fill(menuBar()->addMenu("&Edit"), {"undo", "redo", "-", "duplicate", "delete"});
+    fill(menuBar()->addMenu("&Edit"), {"undo", "redo", "-", "copy", "paste", "-", "choose-all", "choose-none", "-", "duplicate", "delete"});
     fill(menuBar()->addMenu("&View"), {"zoom-in", "zoom-out", "zoom-fit", "zoom-100", "-", "onion", "-", "theme", "intro"});
     fill(menuBar()->addMenu("&Play"), {"play", "loop", "-", "first", "prev", "next", "last", "-", "loop-start", "loop-stop", "loop-all"});
-    fill(menuBar()->addMenu("P&art"), {"import", "-", "rename", "duplicate", "delete", "-", "forward", "backward"});
-    fill(menuBar()->addMenu("A&nimation"), {"pose-add", "pose-remove", "pose-reset", "-", "pose-prev", "pose-next", "-", "length", "speed", "size", "background"});
+    m_attach = new QMenu("&Attach To", this);
+    connect(m_attach, &QMenu::aboutToShow, this, [this] {
+        m_attach->clear();
+        const int i = m_doc->selected();
+        const Scene& s = m_doc->scene();
+        for (int k = 0; i >= 0 && k < s.parts.size(); ++k)
+            if (k != i && s.canAttach(i, k)) {
+                auto* a = m_attach->addAction(QString(s.parts[k].name).replace("&", "&&"));
+                a->setCheckable(true);
+                a->setChecked(s.parentOf(i) == k);
+                connect(a, &QAction::triggered, this, [this, i, k] {
+                    editScene("Attach Part", [&](Project& p) {
+                        p.scenes[0].attach(i, k, m_doc->frame(), false);
+                        return true;
+                    });
+                });
+            }
+        if (m_attach->isEmpty())
+            m_attach->addAction("There is no other part")->setEnabled(false);
+    });
+    QMenu* part = menuBar()->addMenu("P&art");
+    fill(part, {"new-part", "import", "-", "rename", "duplicate", "delete", "-"});
+    part->addMenu(m_attach);
+    fill(part, {"detach", "select-up", "select-down", "-", "pin", "-", "forward", "backward", "front-here", "behind-here"});
+    fill(menuBar()->addMenu("&Drawing"), {"drawing-new", "drawing-copy", "import-drawings", "-", "drawing-prev", "drawing-next", "-", "drawing-rename", "drawing-delete", "-", "brush-smaller", "brush-larger"});
+    QMenu* animation = menuBar()->addMenu("A&nimation");
+    fill(animation, {"pose-add", "pose-remove", "pose-reset", "family", "-", "pose-prev", "pose-next", "-", "to-frames", "repeat", "frame-insert", "frame-remove", "-", "length", "speed", "size", "background"});
     QMenu* windows = menuBar()->addMenu("&Windows");
     for (QDockWidget* d : m_docks)
         windows->addAction(d->toggleViewAction());
@@ -430,7 +816,9 @@ void MainWindow::makeMenus()
     windows->addMenu(m_layouts);
     fill(menuBar()->addMenu("&Help"), {"about"});
     m_poseMenu = new QMenu(this);
-    fill(m_poseMenu, {"pose-add", "pose-remove", "pose-reset", "-", "rename", "duplicate", "delete", "-", "forward", "backward", "-", "loop-start", "loop-stop", "loop-all"});
+    fill(m_poseMenu, {"pose-add", "pose-remove", "copy", "paste", "-", "repeat", "to-frames", "frame-insert", "frame-remove", "-", "drawing-new", "drawing-copy", "-"});
+    m_poseMenu->addMenu(m_attach);
+    fill(m_poseMenu, {"detach", "pin", "rename", "duplicate", "delete", "-", "loop-start", "loop-stop", "loop-all"});
 }
 
 void MainWindow::makeToolBar()
@@ -528,10 +916,19 @@ QWidget* MainWindow::makeTools()
     v->setContentsMargins(5, 6, 5, 6);
     v->setSpacing(3);
     for (QAction* a : m_tools->actions()) {
+        if (a == m_actions.value("tool-brush") || a == m_actions.value("tool-hand")) { // posing, drawing, looking
+            auto* line = new QFrame;
+            line->setObjectName("toolLine");
+            line->setFixedHeight(1);
+            v->addWidget(line);
+        }
         auto* b = new QToolButton;
         b->setDefaultAction(a);
         b->setIconSize({20, 20});
-        b->setFixedSize(36, 36);
+        b->setFixedWidth(36);
+        b->setMinimumHeight(24); // (all of them fit on the screen of a small laptop)
+        b->setMaximumHeight(32);
+        b->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
         v->addWidget(b);
     }
     v->addStretch();
@@ -584,14 +981,17 @@ QWidget* MainWindow::makeToolOptions()
     h->addWidget(muted("Move, turn, resize"), 1);
     page("Pose", {handles, check("Keep proportions when resizing", &m_canvas->settings.keepShape), check("Snap to the middle of the picture", &m_canvas->settings.snap),
                   muted("Shift: straight lines, steps of 15°.  Alt: resize around the turning point.")});
+    auto* joint = check("Attached parts turn around their joint", &m_canvas->settings.joint);
+    joint->setToolTip("Dragging an arm turns it. Without this, dragging moves it away from the body.");
+    static_cast<QVBoxLayout*>(m_options->widget(0)->layout())->insertWidget(4, joint);
     auto* center = new QPushButton("Put It in the Middle");
     connect(center, &QPushButton::clicked, this, [this] {
         const int i = m_doc->selected();
         if (i < 0 || m_doc->part()->locked || !m_doc->part()->drawing(m_doc->frame()))
             return;
-        const QSizeF s = m_doc->part()->drawing(m_doc->frame())->image.size();
+        const QPointF mid = QRectF(m_doc->part()->drawing(m_doc->frame())->rect()).center();
         editScene("Move Turning Point", [&](Project& p) {
-            p.scenes[0].parts[i].movePivot({s.width() / 2, s.height() / 2});
+            p.scenes[0].parts[i].movePivot(mid);
             return true;
         });
     });
@@ -610,7 +1010,267 @@ QWidget* MainWindow::makeToolOptions()
     };
     page("Hand", {muted("Drag to move your view. The middle mouse button does this with every tool."), zoomButtons()});
     page("Zoom", {muted("Click to come closer, right-click to go back. The mouse wheel does this with every tool."), zoomButtons()});
+    // (in the order of Canvas::Tool)
+    for (int i = 0; i < 3; ++i)
+        m_options->addWidget(drawPage(i));
+    auto& set = m_canvas->settings;
+    auto swatches = [this] {
+        auto* s = new Swatches(m_doc, false);
+        connect(s, &Swatches::picked, this, &MainWindow::setColor);
+        return s;
+    };
+    auto* gap = new QComboBox;
+    gap->addItem("Leave gaps open", 0);
+    gap->addItem("Close small gaps", 4);
+    gap->addItem("Close medium gaps", 10);
+    gap->addItem("Close large gaps", 24);
+    gap->setAccessibleName("Gaps in the outline");
+    connect(gap, &QComboBox::currentIndexChanged, this, [this, gap] { m_canvas->settings.fill.gap = gap->currentData().toInt(); });
+    gap->setCurrentIndex(1);
+    page("Fill", {swatches(), gap, muted("Click inside an outline of the selected part. Alt picks a color from the picture.")});
+    page("Pick a Color", {swatches(), muted("Click anywhere in the picture to draw with that color.")});
+    auto* hole = new QComboBox;
+    hole->addItem("Hole behind it: decide by itself", int(Paint::Cut::Auto));
+    hole->addItem("Hole behind it: close", int(Paint::Cut::Close));
+    hole->addItem("Hole behind it: leave empty", int(Paint::Cut::Leave));
+    hole->setAccessibleName("Hole behind the piece");
+    hole->setToolTip("A piece from the middle of the picture leaves a hole. Closing it fills it with the colors around.");
+    connect(hole, &QComboBox::currentIndexChanged, this, [this, hole] { m_canvas->settings.cut.hole = Paint::Cut::Hole(hole->currentData().toInt()); });
+    page("Cut Out", {check("Round ends at the joint, so no gap opens", &set.cut.overlap), check("Stays attached to where it was cut from", &set.cutAttach), hole,
+                     muted("Draw around a piece in one go, or click corner by corner. Enter closes the line, Esc starts over.")});
+    auto* back = new QPushButton("Put All Back");
+    back->setEnabled(false);
+    connect(back, &QPushButton::clicked, m_canvas, &Canvas::putTracedBack);
+    connect(m_canvas, &Canvas::tracedChanged, back, [this, back] { back->setEnabled(m_canvas->traced()); });
+    page("Shift and Trace", {muted("Drag a green or red copy out of the way or on top of your drawing, then draw over it. Shift turns it. The real drawing doesn't change."), back});
+
+    // Bend
+    m_bendNone = new QWidget;
+    auto* kinds2 = new QVBoxLayout(m_bendNone);
+    kinds2->setContentsMargins(0, 0, 0, 0);
+    const struct {
+        const char *text, *icon, *tip;
+        Asp::Bend::Kind kind;
+    } ways[] = {{"Bones: click joints onto the picture", "bones", "For arms, legs and tails", Asp::Bend::Bones},
+                {"Pins: hold some spots, drag others", "pin", "For hair, clothes and soft things", Asp::Bend::Pins},
+                {"Grid: pull the picture into shape", "grid", "For faces, squashing and flags", Asp::Bend::Grid}};
+    for (const auto& w : ways) {
+        auto* b = new QPushButton(w.text);
+        auto* a = new QAction(this);
+        m_icons.append({a, w.icon});
+        connect(a, &QAction::changed, b, [a, b] { b->setIcon(a->icon()); });
+        b->setToolTip(w.tip);
+        b->setStyleSheet("text-align: left;");
+        const auto kind = w.kind;
+        connect(b, &QPushButton::clicked, this, [this, kind] { setBend(kind); });
+        kinds2->addWidget(b);
+    }
+    m_bendSome = new QWidget;
+    auto* some = new QVBoxLayout(m_bendSome);
+    some->setContentsMargins(0, 0, 0, 0);
+    m_bendText = muted("");
+    m_setUp = new QCheckBox("Set up: place and move joints");
+    connect(m_setUp, &QCheckBox::toggled, this, [this](bool on) {
+        m_canvas->settings.setUp = on;
+        m_canvas->refresh();
+        refreshRig();
+    });
+    m_stiff = new QSlider(Qt::Horizontal);
+    m_stiff->setRange(10, 30);
+    m_stiff->setAccessibleName("Soft or sharp bend");
+    m_stiff->setToolTip("Left: like rubber. Right: a sharp bend at the joint.");
+    connect(m_stiff, &QSlider::valueChanged, this, [this](int v) {
+        const int i = m_doc->selected();
+        if (!m_filling && i >= 0 && !m_doc->part()->locked)
+            editScene("Soft or Sharp Bend", [&](Project& p) {
+                p.scenes[0].parts[i].bend.stiff = v / 10.0;
+                return true;
+            }, "stiff");
+    });
+    auto* off = new QPushButton("Stop Bending");
+    connect(off, &QPushButton::clicked, this, [this] { setBend(Asp::Bend::None); });
+    auto* straight = new QPushButton("Straight Here");
+    straight->setToolTip("Takes the bend out in this frame");
+    connect(straight, &QPushButton::clicked, this, [this] { editPose("Straighten", {}, [](Asp::Pose& p) { p.bend.clear(); }); });
+    auto* both = new QHBoxLayout;
+    both->addWidget(straight);
+    both->addWidget(off);
+    for (QWidget* i : std::initializer_list<QWidget*>{m_setUp, m_stiff, m_bendText})
+        some->addWidget(i);
+    some->addLayout(both);
+    page("Bend", {m_bendNone, m_bendSome});
+    auto* pin = new QToolButton;
+    pin->setDefaultAction(m_actions.value("pin"));
+    pin->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    page("Pull", {check("The hand or foot keeps its angle", &set.keepAngle), check("Bend to the other side", &set.other), pin,
+                  muted("Drag a hand or foot and the arm or leg follows. A pinned foot stays on its spot while you move the body.")});
+    for (int i = 0; i < m_options->count(); ++i) {
+        QWidget* w = m_options->widget(i);
+        m_options->removeWidget(w);
+        m_options->insertWidget(i, scrolled(w));
+    }
+    m_options->setCurrentIndex(0);
     return m_options;
+}
+
+QWidget* MainWindow::drawPage(int which)
+{
+    auto* w = new QWidget;
+    auto* v = new QVBoxLayout(w);
+    v->setContentsMargins(12, 10, 12, 10);
+    v->setSpacing(6);
+    const char* names[] = {"Brush", "Pencil", "Eraser"};
+    v->addWidget(new QLabel(QString("<b>%1</b>").arg(names[which])));
+    if (which < 2) {
+        auto* s = new Swatches(m_doc, false);
+        connect(s, &Swatches::picked, this, &MainWindow::setColor);
+        v->addWidget(s);
+    }
+    auto* g = new QGridLayout;
+    g->setVerticalSpacing(5);
+    v->addLayout(g);
+    auto& b = m_canvas->settings.brush[which];
+    const QString key = QString("brush/%1/").arg(which);
+    auto row = [&](const QString& name, int min, int max, int value, const QString& unit, const std::function<void(int)>& set) {
+        const int r = g->rowCount();
+        g->addWidget(new QLabel(name), r, 0);
+        auto* s = new QSlider(Qt::Horizontal);
+        auto* n = new QSpinBox;
+        // Sizes: fine steps for thin lines, large ones for thick lines
+        const bool curved = max > 200;
+        auto out = [=](int t) { return curved ? int(std::lround(min + (max - min) * std::pow(t / 1000.0, 2.2))) : t; };
+        auto in = [=](int x) { return curved ? int(std::lround(1000 * std::pow(double(x - min) / (max - min), 1 / 2.2))) : x; };
+        s->setRange(curved ? 0 : min, curved ? 1000 : max);
+        s->setAccessibleName(name);
+        n->setRange(min, max);
+        n->setSuffix(unit);
+        n->setButtonSymbols(QAbstractSpinBox::NoButtons);
+        n->setFixedWidth(58);
+        n->setAccessibleName(name);
+        n->setValue(value);
+        s->setValue(in(value));
+        connect(s, &QSlider::valueChanged, n, [n, out](int t) { n->setValue(out(t)); });
+        connect(n, &QSpinBox::valueChanged, this, [this, s, in, set](int x) {
+            const QSignalBlocker quiet(s);
+            s->setValue(in(x));
+            set(x);
+            m_canvas->update();
+        });
+        g->addWidget(s, r, 1);
+        g->addWidget(n, r, 2);
+        return n;
+    };
+    auto* size = row("Size", 1, 500, int(std::lround(b.size)), "", [&b, key](int x) {
+        b.size = x;
+        QSettings().setValue(key + "size", x);
+    });
+    connect(m_canvas, &Canvas::brushSizeChanged, size, [size, &b] { size->setValue(int(std::lround(b.size))); });
+    row("Strength", 1, 100, int(std::lround(b.opacity * 100)), "%", [&b, key](int x) {
+        b.opacity = x / 100.0;
+        QSettings().setValue(key + "opacity", b.opacity);
+    });
+    if (which != 1)
+        row("Hardness", 0, 100, int(std::lround(b.hardness * 100)), "%", [&b, key](int x) {
+            b.hardness = x / 100.0;
+            QSettings().setValue(key + "hardness", b.hardness);
+        });
+    row("Calm lines", 0, 10, b.smooth, "", [&b, key](int x) {
+        b.smooth = x;
+        QSettings().setValue(key + "smooth", x);
+    });
+    auto* pressure = new QHBoxLayout;
+    auto* l = new QLabel("Pen pressure:");
+    pressure->addWidget(l);
+    for (auto [text, value, name] : {std::tuple{"size", &b.pressureSize, "pressureSize"}, {"strength", &b.pressureOpacity, "pressureOpacity"}}) {
+        auto* c = new QCheckBox(text);
+        c->setChecked(*value);
+        connect(c, &QCheckBox::toggled, this, [v = value, k = key + name](bool on) {
+            *v = on;
+            QSettings().setValue(k, on);
+        });
+        pressure->addWidget(c);
+    }
+    pressure->addStretch();
+    v->addLayout(pressure);
+    if (which < 2) {
+        auto* each = new QCheckBox("New drawing in every frame I draw in");
+        each->setToolTip("For drawing frame by frame. Without this, you change the drawing that this frame shows.");
+        connect(each, &QCheckBox::toggled, this, [this, each](bool on) {
+            m_canvas->settings.eachFrame = on;
+            for (QCheckBox* c : m_options->findChildren<QCheckBox*>("each"))
+                c->setChecked(on);
+        });
+        each->setObjectName("each");
+        v->addWidget(each);
+        auto* detail = new QComboBox;
+        detail->setObjectName("detail");
+        detail->setAccessibleName("Detail of new drawings");
+        detail->setToolTip("How many pixels a new drawing has. More stays sharp when you make it larger or save in 4K, but needs more memory.");
+        detail->addItem("New drawings: as fine as the picture", 1);
+        detail->addItem("New drawings: 2 times finer", 2);
+        detail->addItem("New drawings: 4 times finer", 4);
+        detail->setCurrentIndex(std::max(0, detail->findData(m_canvas->settings.detail)));
+        detail->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        connect(detail, &QComboBox::currentIndexChanged, this, [this](int i) {
+            const int d = i == 0 ? 1 : i == 1 ? 2 : 4;
+            m_canvas->settings.detail = d;
+            QSettings().setValue("brush/detail", d);
+            for (QComboBox* c : m_options->findChildren<QComboBox*>("detail"))
+                c->setCurrentIndex(i);
+        });
+        v->addWidget(detail);
+    }
+    v->addStretch();
+    return w;
+}
+
+void MainWindow::setBend(Asp::Bend::Kind kind)
+{
+    const Part* now = m_doc->part();
+    const int i = m_doc->selected();
+    if (!now || now->locked || !now->drawing(m_doc->frame()) || now->drawing(m_doc->frame())->empty())
+        return say(now ? "This part is locked or empty." : "Click the part you want to bend first.");
+    const QRectF box = now->drawing(m_doc->frame())->rect();
+    editScene(kind == Asp::Bend::None ? "Stop Bending" : "Bend", [&](Project& p) {
+        Part& part = p.scenes[0].parts[i];
+        for (Asp::Pose& q : part.poses)
+            q.bend.clear();
+        part.bend = kind == Asp::Bend::Grid ? Bending::grid(box, 3, 3) : Asp::Bend{};
+        part.bend.kind = kind;
+        return true;
+    });
+    m_canvas->settings.setUp = kind == Asp::Bend::Bones;
+    m_canvas->setJoint(-1);
+    m_canvas->refresh();
+    refreshRig();
+}
+
+void MainWindow::refreshRig()
+{
+    if (!m_bendNone)
+        return;
+    const Part* p = m_doc->part();
+    const auto kind = p ? p->bend.kind : Asp::Bend::None;
+    m_bendNone->setVisible(kind == Asp::Bend::None);
+    m_bendSome->setVisible(kind != Asp::Bend::None);
+    m_bendNone->setEnabled(p && !p->locked);
+    m_bendSome->setEnabled(p && !p->locked);
+    const bool bones = kind == Asp::Bend::Bones;
+    if (bones && p->bend.points.size() < 2)
+        m_canvas->settings.setUp = true;
+    m_setUp->setVisible(bones);
+    m_stiff->setVisible(bones);
+    m_filling = true;
+    m_setUp->setChecked(m_canvas->settings.setUp);
+    m_setUp->setEnabled(bones && p->bend.points.size() >= 2);
+    if (bones)
+        m_stiff->setValue(int(std::lround(p->bend.stiff * 10)));
+    m_filling = false;
+    m_bendText->setText(bones && m_canvas->settings.setUp
+                            ? "Click the joints one after another, such as shoulder, elbow, wrist. A new one grows from the orange one. Right-click takes a joint away. Untick the box when you are done."
+                        : bones ? "Drag a joint to turn the bone before it. The Pull tool (R) moves the whole limb."
+                        : kind == Asp::Bend::Pins ? "Click to put a pin in, drag pins to bend. Pins you don't move hold the picture in place. Right-click takes one out."
+                                                 : "Drag the points. The picture follows smoothly.");
 }
 
 QWidget* MainWindow::makePose()
@@ -618,7 +1278,7 @@ QWidget* MainWindow::makePose()
     auto* w = new QWidget;
     auto* g = new QGridLayout(w);
     g->setContentsMargins(12, 10, 12, 10);
-    g->setVerticalSpacing(8);
+    g->setVerticalSpacing(4);
     m_poseTitle = new QLabel;
     g->addWidget(m_poseTitle, 0, 0, 1, 3);
     auto number = [](const QString& prefix, const QString& suffix, double range, const QString& name) {
@@ -640,14 +1300,84 @@ QWidget* MainWindow::makePose()
     m_angle = number("", QString(QChar(0x00b0)), 1e6, "Angle");
     m_px = number("X  ", "%", 1e5, "Turning point across");
     m_py = number("Y  ", "%", 1e5, "Turning point down");
+    m_slant = number("", QString(QChar(0x00b0)), 89, "Slant");
+    m_opacity = number("", "%", 100, "Opacity");
+    m_opacity->setRange(0, 100);
+    m_opacity->setDecimals(0);
+    m_order = number("", "", 500, "Places in front");
+    m_order->setDecimals(0);
+    m_order->setToolTip("So many places nearer to the viewer than in the timeline, from this frame on. Negative: farther back.");
     int row = 1;
-    for (auto [name, a, b] : {std::tuple{"Position", m_x, m_y}, {"Size", m_w, m_hgt}, {"Angle", m_angle, static_cast<QDoubleSpinBox*>(nullptr)}, {"Turning point", m_px, m_py}}) {
+    for (auto [name, a, b] : {std::tuple{"Position", m_x, m_y}, {"Size", m_w, m_hgt}, {"Angle, slant", m_angle, m_slant}, {"Opacity, front", m_opacity, m_order}, {"Turning point", m_px, m_py}}) {
         g->addWidget(new QLabel(name), row, 0);
         g->addWidget(a, row, 1);
         if (b)
             g->addWidget(b, row, 2);
         ++row;
     }
+    m_parent = new QComboBox;
+    m_parent->setAccessibleName("Attached to");
+    m_parent->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    g->addWidget(new QLabel("Attached to"), row, 0);
+    g->addWidget(m_parent, row++, 1, 1, 2);
+    connect(m_parent, &QComboBox::activated, this, [this] {
+        const int i = m_doc->selected(), to = m_doc->scene().indexOf(m_parent->currentData().toString());
+        if (i < 0 || m_doc->part()->locked || to == m_doc->scene().parentOf(i))
+            return;
+        editScene(to < 0 ? "Detach Part" : "Attach Part", [&](Project& p) {
+            p.scenes[0].attach(i, to, m_doc->frame(), to < 0);
+            return true;
+        });
+    });
+    m_way = new QComboBox;
+    m_way->addItems({"Hold until the next pose", "Move there evenly", "Start slowly", "End slowly", "Start and end slowly"});
+    m_way->setAccessibleName("To the next pose");
+    m_way->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    g->addWidget(new QLabel("To next pose"), row, 0);
+    g->addWidget(m_way, row++, 1, 1, 2);
+    connect(m_way, &QComboBox::activated, this, [this](int way) {
+        const int from = m_doc->rangeFrom() ? m_doc->rangeFrom() : m_doc->frame(), to = m_doc->rangeFrom() ? m_doc->rangeTo() : from;
+        editScene("Way to Next Pose", [&](Project& p) {
+            for (int i : chosen()) {
+                Part& part = p.scenes[0].parts[i];
+                if (part.locked)
+                    continue;
+                part.poses[part.poseIndex(from)].move = Asp::Pose::Move(way);
+                for (Asp::Pose& q : part.poses)
+                    if (q.frame >= from && q.frame <= to)
+                        q.move = Asp::Pose::Move(way);
+            }
+            return !chosen().isEmpty();
+        });
+    });
+    m_between = new QSlider(Qt::Horizontal);
+    m_between->setRange(0, 100);
+    m_between->setValue(50);
+    m_between->setAccessibleName("In between");
+    m_between->setToolTip("Makes a pose in this frame between the one before and the one after. Left: more like the one before.");
+    g->addWidget(new QLabel("In between"), row, 0);
+    g->addWidget(m_between, row++, 1, 1, 2);
+    connect(m_between, &QSlider::valueChanged, this, [this](int v) {
+        if (!m_filling)
+            between(v);
+    });
+    connect(m_between, &QSlider::sliderPressed, this, [this] { between(m_between->value()); });
+    auto* checks = new QHBoxLayout;
+    auto* family = new QCheckBox("With what is attached");
+    QAction* fa = m_actions.value("family");
+    family->setToolTip(fa->toolTip());
+    family->setChecked(fa->isChecked());
+    connect(family, &QCheckBox::toggled, fa, &QAction::setChecked);
+    connect(fa, &QAction::toggled, family, &QCheckBox::setChecked);
+    m_pinned = new QCheckBox("Pinned");
+    m_pinned->setToolTip("Stays on its spot in the picture while the body moves, such as a foot on the ground (K)");
+    connect(m_pinned, &QCheckBox::clicked, m_actions.value("pin"), &QAction::trigger);
+    checks->addWidget(family);
+    checks->addWidget(m_pinned);
+    checks->addStretch();
+    g->addLayout(checks, row++, 0, 1, 3);
+    m_rangeText = muted("");
+    g->addWidget(m_rangeText, row++, 0, 1, 3);
     auto* buttons = new QHBoxLayout;
     for (auto [text, id] : {std::pair{"Reset Pose", "pose-reset"}, {"Remove Pose", "pose-remove"}}) {
         auto* b = new QPushButton(text);
@@ -670,6 +1400,9 @@ QWidget* MainWindow::makePose()
     on(m_x, "Move", [](Asp::Pose& p, double v) { p.pos.setX(v); });
     on(m_y, "Move", [](Asp::Pose& p, double v) { p.pos.setY(v); });
     on(m_angle, "Turn", [](Asp::Pose& p, double v) { p.angle = v; });
+    on(m_slant, "Slant", [](Asp::Pose& p, double v) { p.slant = v; });
+    on(m_opacity, "Opacity", [](Asp::Pose& p, double v) { p.opacity = v / 100; });
+    on(m_order, "In Front or Behind", [](Asp::Pose& p, double v) { p.order = int(v); });
     auto sized = [this](double& a, double& b, double v) {
         v = std::abs(v) < 0.5 ? std::copysign(0.5, v) : v;
         if (m_canvas->settings.keepShape && a != 0)
@@ -683,16 +1416,17 @@ QWidget* MainWindow::makePose()
             const Part* p = m_doc->part();
             if (m_filling || !p || p->locked || !p->drawing(m_doc->frame()))
                 return;
-            const QSizeF size = p->drawing(m_doc->frame())->image.size();
+            const QRectF box = p->drawing(m_doc->frame())->rect();
             QPointF to = p->pivot;
-            s == m_px ? to.setX(size.width() * v / 100) : to.setY(size.height() * v / 100);
+            s == m_px ? to.setX(box.x() + box.width() * v / 100) : to.setY(box.y() + box.height() * v / 100);
             const int i = m_doc->selected();
             editScene("Move Turning Point", [&](Project& n) {
                 n.scenes[0].parts[i].movePivot(to);
+                n.scenes[0].parts[i].pivotSet = true;
                 return true;
             }, "pivot" + s->accessibleName());
         });
-    return w;
+    return scrolled(w);
 }
 
 QWidget* MainWindow::makeTimeline()
@@ -711,6 +1445,9 @@ QWidget* MainWindow::makeTimeline()
     connect(fresh, &QAction::triggered, m_actions.value("import"), &QAction::trigger);
     plus->setDefaultAction(fresh);
     h->addWidget(plus);
+    auto* draw = new QToolButton;
+    draw->setDefaultAction(m_actions.value("new-part"));
+    h->addWidget(draw);
     for (const char* id : {"delete", "", "pose-prev", "pose-add", "pose-next"}) {
         if (!*id) {
             h->addSpacing(14);
@@ -747,7 +1484,12 @@ QDockWidget* MainWindow::dock(const QString& id, const QString& title, QWidget* 
     inside->setObjectName("panel");
     inside->setAttribute(Qt::WA_StyledBackground);
     d->setWidget(inside);
-    d->setTitleBarWidget(new PanelHead(d));
+    auto* head = new PanelHead(d);
+    d->setTitleBarWidget(head);
+    auto look = [this, d, head] { QTimer::singleShot(0, head, [this, d, head] { head->setTabbed(!d->isFloating() && !tabifiedDockWidgets(d).isEmpty()); }); };
+    connect(d, &QDockWidget::visibilityChanged, head, look);
+    connect(d, &QDockWidget::dockLocationChanged, head, look);
+    connect(d, &QDockWidget::topLevelChanged, head, look);
     m_docks.append(d);
     return d;
 }
@@ -784,26 +1526,36 @@ void MainWindow::makePanels()
     dock("options", "Tool Options", makeToolOptions());
     dock("pose", "Pose", makePose());
     dock("timeline", "Timeline", makeTimeline());
+    m_drawings = new DrawingsPanel(m_doc, {m_actions.value("drawing-new"), m_actions.value("drawing-copy"), m_actions.value("drawing-delete")});
+    dock("drawings", "Drawings", scrolled(m_drawings));
+    m_color = new ColorPanel(m_doc);
+    connect(m_color, &ColorPanel::changed, this, &MainWindow::setColor);
+    dock("color", "Color", scrolled(m_color));
 }
 
-void MainWindow::defaultLayout()
+void MainWindow::layout(bool drawing)
 {
     setCorner(Qt::BottomRightCorner, Qt::BottomDockWidgetArea);
     setCorner(Qt::BottomLeftCorner, Qt::BottomDockWidgetArea);
+    QDockWidget *options = m_docks[0], *pose = m_docks[1], *time = m_docks[2], *drawings = m_docks[3], *color = m_docks[4];
     for (QDockWidget* d : m_docks) {
         d->setFloating(false);
         removeDockWidget(d);
     }
-    addDockWidget(Qt::RightDockWidgetArea, m_docks[0]);
-    addDockWidget(Qt::RightDockWidgetArea, m_docks[1]);
-    addDockWidget(Qt::BottomDockWidgetArea, m_docks[2]);
+    addDockWidget(Qt::RightDockWidgetArea, options);
+    addDockWidget(Qt::RightDockWidgetArea, pose);
+    addDockWidget(Qt::BottomDockWidgetArea, time);
+    tabifyDockWidget(pose, drawings);
+    tabifyDockWidget(drawings, color);
     for (QDockWidget* d : m_docks)
         d->show();
+    (drawing ? drawings : pose)->raise();
     // (sizes only hold once the window has its own)
-    auto sizes = [this] {
-        resizeDocks({m_docks[2]}, {std::clamp(height() * 3 / 10, 200, 340)}, Qt::Vertical);
-        resizeDocks({m_docks[0], m_docks[1]}, {310, 310}, Qt::Horizontal);
-        resizeDocks({m_docks[0], m_docks[1]}, {200, 330}, Qt::Vertical);
+    auto sizes = [=] {
+        resizeDocks({time}, {std::clamp(height() * 3 / 10, 180, 340)}, Qt::Vertical);
+        resizeDocks({options, pose}, {320, 320}, Qt::Horizontal);
+        resizeDocks({options, pose}, {310, 370}, Qt::Vertical);
+        (drawing ? drawings : pose)->raise();
     };
     sizes();
     if (m_shown)
@@ -813,7 +1565,8 @@ void MainWindow::defaultLayout()
 void MainWindow::fillLayouts()
 {
     m_layouts->clear();
-    connect(m_layouts->addAction("Animate"), &QAction::triggered, this, &MainWindow::defaultLayout);
+    connect(m_layouts->addAction("Animate"), &QAction::triggered, this, [this] { layout(false); });
+    connect(m_layouts->addAction("Draw"), &QAction::triggered, this, [this] { layout(true); });
     QSettings s;
     s.beginGroup("layouts");
     const QStringList own = s.childKeys();
@@ -856,10 +1609,20 @@ void MainWindow::refreshState()
     step("redo", "&Redo", m_doc->redoName());
     const Part* part = m_doc->part();
     const bool free = part && !part->locked;
-    for (const char* id : {"rename", "duplicate", "forward", "backward", "pose-prev", "pose-next"})
+    for (const char* id : {"rename", "duplicate", "forward", "backward", "pose-prev", "pose-next", "copy"})
         m_actions.value(id)->setEnabled(part);
-    for (const char* id : {"delete", "pose-add", "pose-reset"})
+    for (const char* id : {"delete", "pose-add", "pose-reset", "to-frames", "front-here", "behind-here", "pin", "import-drawings", "drawing-copy", "drawing-rename"})
         m_actions.value(id)->setEnabled(free);
+    m_actions.value("paste")->setEnabled(!m_copied.isEmpty());
+    m_actions.value("detach")->setEnabled(free && !part->parent.isEmpty());
+    m_actions.value("select-up")->setEnabled(part && !part->parent.isEmpty());
+    for (const char* id : {"drawing-delete", "drawing-prev", "drawing-next"})
+        m_actions.value(id)->setEnabled(free && part->drawings.size() > 1);
+    if (m_attach)
+        m_attach->setEnabled(free);
+    if (m_canvas->settings.setUp && (!part || part->bend.kind != Asp::Bend::Bones || (m_canvas->joint() < 0 && part->bend.points.size() > 1)))
+        m_canvas->settings.setUp = false; // another part: bend, don't place joints
+    refreshRig();
     m_speed->setText(p.rate.text() + " FPS");
     m_lengthText->setText(QString("%1 frames  ·  %2 s").arg(s.length).arg(s.length / p.rate.fps(), 0, 'f', 2));
     m_filling = true;
@@ -882,14 +1645,26 @@ void MainWindow::refreshFrame()
     m_where->setText((part ? part->name + "   " : QString()) + QString("Frame %1").arg(m_doc->frame()));
     m_actions.value("pose-remove")->setEnabled(part && !part->locked && part->poses.size() > 1 && part->hasPose(m_doc->frame()));
     QString hint;
-    if (m_play.isActive())
+    m_actions.value("repeat")->setEnabled(part && m_doc->rangeFrom() > 0);
+    m_actions.value("choose-none")->setEnabled(m_doc->rangeFrom() > 0);
+    if (!m_said.isEmpty())
+        hint = m_said;
+    else if (m_play.isActive())
         hint = "Playing. Press the space bar to stop.";
     else if (part && part->locked)
         hint = "This part is locked. Click its lock in the timeline to change it.";
     else if (part && part->hidden)
         hint = "This part is hidden. Click its eye in the timeline to show it.";
     else if (part && m_canvas->tool() == Canvas::Pose)
-        hint = "Drag to move. Corners resize. The round handle turns.";
+        hint = part->pose(m_doc->frame()).pin != Asp::Pose::Free ? "Pinned: it stays here while the body moves. Drag it to a new spot, or press K to take the pin out."
+            : !part->parent.isEmpty() && m_canvas->settings.joint ? "Drag to turn it around its joint. Corners resize."
+                                                                  : "Drag to move. Corners resize. The round handle turns.";
+    else if (Canvas::draws(m_canvas->tool()))
+        hint = part ? "Drawing on \"" + part->name + "\". F7 starts a new drawing in this frame." : QString("Draw anywhere: it becomes a new part.");
+    else if (m_canvas->tool() == Canvas::Cut)
+        hint = part ? "Draw around the piece of \"" + part->name + "\" that should become a part of its own." : QString("Click the part you want to cut first.");
+    else if (m_canvas->tool() == Canvas::Reach)
+        hint = "Drag a hand or a foot.";
     else if (part && m_canvas->tool() == Canvas::Pivot)
         hint = "Drag the cross to the spot the part turns around.";
     m_hint->setText(hint);
@@ -904,17 +1679,34 @@ void MainWindow::refreshPose()
     const Drawing* d = p ? p->drawing(m_doc->frame()) : nullptr;
     m_filling = true;
     m_poseTitle->setText(p ? QString("<b>%1</b>&nbsp;&nbsp;frame %2").arg(p->name.toHtmlEscaped()).arg(m_doc->frame()) : QString("Click a part to pose it"));
-    for (QDoubleSpinBox* s : {m_x, m_y, m_w, m_hgt, m_angle, m_px, m_py})
+    for (QWidget* s : std::initializer_list<QWidget*>{m_x, m_y, m_w, m_hgt, m_angle, m_px, m_py, m_slant, m_opacity, m_order, m_parent, m_way, m_pinned})
         s->setEnabled(p && d && !p->locked);
+    m_parent->clear();
+    m_parent->addItem("nothing");
+    const int self = m_doc->selected();
+    const Scene& sc = m_doc->scene();
+    for (int i = 0; self >= 0 && i < sc.parts.size(); ++i)
+        if (sc.canAttach(self, i))
+            m_parent->addItem(sc.parts[i].name, sc.parts[i].id);
+    m_parent->setCurrentIndex(p && !p->parent.isEmpty() ? std::max(0, m_parent->findData(p->parent)) : 0);
+    m_between->setEnabled(p && !p->locked && p->poses.first().frame < p->lookFrame(m_doc->frame()) && p->poses.last().frame > p->lookFrame(m_doc->frame()));
+    if (m_rangeText)
+        m_rangeText->setText(m_doc->rangeFrom() ? QString("Frames %1 to %2 are chosen: a change of this part in one of them happens in all.").arg(m_doc->rangeFrom()).arg(m_doc->rangeTo()) : QString());
+    m_rangeText->setVisible(m_doc->rangeFrom() > 0);
     if (p && d) {
-        const Asp::Pose& q = p->pose(m_doc->frame());
+        const Asp::Pose q = p->pose(m_doc->frame());
         m_x->setValue(q.pos.x());
         m_y->setValue(q.pos.y());
         m_w->setValue(q.sx * 100);
         m_hgt->setValue(q.sy * 100);
         m_angle->setValue(q.angle);
-        m_px->setValue(100 * p->pivot.x() / d->image.width());
-        m_py->setValue(100 * p->pivot.y() / d->image.height());
+        m_px->setValue(100 * (p->pivot.x() - d->at.x()) / d->image.width());
+        m_py->setValue(100 * (p->pivot.y() - d->at.y()) / d->image.height());
+        m_slant->setValue(q.slant);
+        m_opacity->setValue(q.opacity * 100);
+        m_order->setValue(q.order);
+        m_way->setCurrentIndex(p->poses[p->poseIndex(m_doc->frame())].move);
+        m_pinned->setChecked(q.pin != Asp::Pose::Free);
     }
     m_filling = false;
 }
@@ -946,7 +1738,10 @@ void MainWindow::setPlaying(bool on)
     } else {
         m_play.stop();
     }
+    m_drawings->setPaused(on);
     m_canvas->setPlaying(on);
+    if (!on)
+        m_drawings->refresh();
     m_actions.value("play")->setText(on ? "&Pause" : "&Play");
     refreshIcons();
     refreshFrame();
@@ -968,24 +1763,95 @@ void MainWindow::playTick()
     m_doc->setFrame(f);
 }
 
-int MainWindow::importPictures(const QStringList& files)
+static QImage readPicture(const QString& file, QString* problem)
 {
+    QImageReader r(file);
+    r.setAutoTransform(true); // photos know which way is up
+    r.setDecideFormatFromContent(true);
+    QImage img = r.read();
+    if (img.isNull())
+        *problem = QFileInfo(file).fileName() + ": " + r.errorString();
+    else if (img.colorSpace().isValid() && img.colorSpace() != QColorSpace(QColorSpace::SRgb))
+        img.convertToColorSpace(QColorSpace::SRgb);
+    return img;
+}
+
+int MainWindow::importLayers(const QString& file, bool ask)
+{
+    QFile f(file);
+    Psd::File psd;
+    QString why = f.open(QIODevice::ReadOnly) ? QString() : f.errorString();
+    if (!why.isEmpty() || !Psd::read(f.readAll(), &psd, &why)) {
+        QMessageBox::warning(this, "Import Layers", "\"" + QFileInfo(file).fileName() + "\" could not be opened.\n\n" + why);
+        return 0;
+    }
+    LayersDialog d(psd, QFileInfo(file).completeBaseName(), this);
+    if (ask && psd.layers.size() > 1 && d.exec() != QDialog::Accepted)
+        return 0;
+    const QList<Part> parts = d.parts(m_doc->project());
+    if (parts.isEmpty())
+        return 0;
+    editScene("Import Layers", [&](Project& p) {
+        p.scenes[0].parts = parts + p.scenes[0].parts;
+        return true;
+    });
+    m_doc->select(parts.first().id);
+    say("Now drag each part onto the one it belongs to in the timeline, and put its turning point on the joint.");
+    return int(parts.size());
+}
+
+void MainWindow::importDrawings(const QStringList& files)
+{
+    const int i = m_doc->selected();
+    if (i < 0 || m_doc->part()->locked)
+        return;
+    QStringList problems;
+    editScene("Import Drawings", [&](Project& p) {
+        Part& part = p.scenes[0].parts[i];
+        const QPointF mid = QRectF(part.drawing(m_doc->frame())->rect()).center();
+        const int before = int(part.drawings.size());
+        for (const QString& f : files) {
+            QString why;
+            const QImage img = readPicture(f, &why);
+            if (img.isNull()) {
+                problems << why;
+                continue;
+            }
+            // With its middle on the middle of the drawing that shows now
+            if (const auto d = Drawing::fromImage(QFileInfo(f).completeBaseName(), img, {}, (mid - QPointF(img.width(), img.height()) / 2).toPoint()))
+                part.drawings.append(d);
+        }
+        return part.drawings.size() > before;
+    });
+    if (!problems.isEmpty())
+        QMessageBox::warning(this, "Import Drawings", "This could not be opened:\n\n" + problems.join('\n'));
+}
+
+int MainWindow::importPictures(const QStringList& all)
+{
+    QStringList files;
+    int layered = 0;
+    for (const QString& file : all) {
+        QFile f(file);
+        if (f.open(QIODevice::ReadOnly) && Psd::isPsd(f.read(4)))
+            layered += importLayers(file);
+        else
+            files << file;
+    }
+    if (files.isEmpty())
+        return layered;
     Project next = m_doc->project();
     Scene& s = next.scenes[0];
     QStringList problems;
     QString last;
     int count = 0;
     for (const QString& file : files) {
-        QImageReader r(file);
-        r.setAutoTransform(true); // photos know which way is up
-        r.setDecideFormatFromContent(true);
-        QImage img = r.read();
+        QString why;
+        const QImage img = readPicture(file, &why);
         if (img.isNull()) {
-            problems << QFileInfo(file).fileName() + ": " + r.errorString();
+            problems << why;
             continue;
         }
-        if (img.colorSpace().isValid() && img.colorSpace() != QColorSpace(QColorSpace::SRgb))
-            img.convertToColorSpace(QColorSpace::SRgb);
         const DrawingPtr d = Drawing::fromImage(QFileInfo(file).completeBaseName(), img);
         if (!d) {
             problems << QFileInfo(file).fileName() + ": not enough memory";
@@ -994,7 +1860,7 @@ int MainWindow::importPictures(const QStringList& files)
         Part p;
         p.id = newId();
         p.name = d->name;
-        p.color = QColor(kPartColors[s.parts.size() % 8]);
+        p.color = partColor(int(s.parts.size()));
         p.drawings = {d};
         p.pivot = {d->image.width() / 2.0, d->image.height() / 2.0};
         Asp::Pose q;
@@ -1011,7 +1877,7 @@ int MainWindow::importPictures(const QStringList& files)
     }
     if (!problems.isEmpty())
         QMessageBox::warning(this, "Import Picture", "This could not be opened:\n\n" + problems.join('\n'));
-    return count;
+    return count + layered;
 }
 
 void MainWindow::openFile(const QString& file)

@@ -37,6 +37,7 @@ Timeline::Timeline(Document* doc, QWidget* parent) : QWidget(parent), m_doc(doc)
         update();
     });
     connect(doc, &Document::selectionChanged, this, qOverload<>(&QWidget::update));
+    connect(doc, &Document::rangeChanged, this, qOverload<>(&QWidget::update));
     connect(Theme::notifier(), &Theme::Notifier::changed, this, qOverload<>(&QWidget::update));
     rebuild();
 }
@@ -169,7 +170,44 @@ void Timeline::paintEvent(QPaintEvent*)
             p.fillRect(QRect(from, y + 3, 4, kRow - 7), part.color);
             if (part.last)
                 p.fillRect(QRect(to - 3, y + 3, 2, kRow - 7), k.muted);
+            if (part.loopTo && xOf(part.loopTo + 1) < to) { // from here on it repeats by itself
+                const QRect again = QRect(QPoint(std::max(from, xOf(part.loopTo + 1)), y + 3), QPoint(to - 2, y + kRow - 5));
+                QColor c = k.panel;
+                c.setAlphaF(0.45f);
+                p.fillRect(again, QBrush(c, Qt::BDiagPattern));
+                const QColor mark = part.loopAll ? k.accent : k.text;
+                for (int f = part.loopFrom; f <= s.length; f += part.loopTo - part.loopFrom + 1)
+                    p.fillRect(QRect(xOf(f), y + kRow - 6, 2, 3), mark);
+                p.fillRect(QRect(QPoint(xOf(part.loopFrom), y + kRow - 4), QPoint(xOf(part.loopTo + 1) - 2, y + kRow - 4)), mark);
+            }
         }
+        if (value < 0 && part.drawings.size() > 1) { // which drawing, where it changes
+            QFont tiny = font();
+            tiny.setPixelSize(10);
+            p.setFont(tiny);
+            p.setPen(k.text);
+            for (int i = 0; i < part.poses.size(); ++i) {
+                const Pose& q = part.poses[i];
+                if (i > 0 && part.poses[i - 1].drawing == q.drawing)
+                    continue;
+                int next = s.length + 1;
+                for (int n = int(part.poses.size()) - 1; n > i; --n)
+                    if (part.poses[n].drawing != part.poses[n - 1].drawing)
+                        next = part.poses[n].frame;
+                const QRect box(QPoint(xOf(q.frame) + m_fw - 1, y + 3), QPoint(xOf(next) - 3, y + kRow - 5));
+                if (box.width() > 8 && q.drawing < part.drawings.size() && box.left() < right && box.right() > kLeft)
+                    p.drawText(box, Qt::AlignVCenter, p.fontMetrics().elidedText(part.drawings[q.drawing]->name, Qt::ElideRight, box.width()));
+            }
+            p.setFont(font());
+        }
+        for (int i = 0; i + 1 < part.poses.size(); ++i) // on its way to the next pose
+            if (part.poses[i].move != Pose::Hold && part.poses[i + 1].frame > part.poses[i].frame + 1) {
+                const int a = xOf(part.poses[i].frame) + m_fw / 2 + 5, b = xOf(part.poses[i + 1].frame) + m_fw / 2 - 6, m = y + kRow / 2 - 1;
+                p.setPen(QPen(k.key, 1.4));
+                p.drawLine(a, m, b, m);
+                p.drawLine(b - 3, m - 3, b, m);
+                p.drawLine(b - 3, m + 3, b, m);
+            }
         for (int i = 0; i < part.poses.size(); ++i) {
             const Pose& q = part.poses[i];
             if (q.frame < first || q.frame > last)
@@ -203,7 +241,20 @@ void Timeline::paintEvent(QPaintEvent*)
             p.setRenderHint(QPainter::Antialiasing, false);
             p.setPen(part.locked || part.hidden ? k.muted : k.text);
             const QRect box(4 + 6 * kIcon, y, kLeft - 4 - 6 * kIcon - 8, kRow);
-            p.drawText(box, Qt::AlignVCenter, p.fontMetrics().elidedText(part.name, Qt::ElideRight, box.width()));
+            const int up = s.parentOf(m_rows[r].part);
+            const QString name = p.fontMetrics().elidedText(part.name, Qt::ElideRight, up >= 0 ? box.width() - 60 : box.width());
+            p.drawText(box, Qt::AlignVCenter, name);
+            if (up >= 0) { // what it is attached to
+                const int x = box.x() + p.fontMetrics().horizontalAdvance(name) + 8;
+                p.drawPixmap(x, y + (kRow - 12) / 2, Theme::pixmap("link", 12, k.muted, ratio));
+                p.setPen(k.muted);
+                p.drawText(QRect(x + 15, y, box.right() - x - 15, kRow), Qt::AlignVCenter, p.fontMetrics().elidedText(s.parts[up].name, Qt::ElideRight, box.right() - x - 15));
+            }
+            if (m_drag == Reorder && m_dropOn == m_rows[r].part) {
+                p.setPen(QPen(k.accent, 2));
+                p.setBrush(Qt::NoBrush);
+                p.drawRect(QRect(1, y + 1, kLeft - 5, kRow - 3));
+            }
         } else {
             const Pose& q = part.pose(now);
             const QString v = value == 0 ? shown(q.pos.x()) + ", " + shown(q.pos.y())
@@ -218,7 +269,21 @@ void Timeline::paintEvent(QPaintEvent*)
         p.setPen(k.line);
         p.drawLine(0, y + kRow - 1, right, y + kRow - 1);
     }
-    if (m_drag == Reorder && m_dropAt >= 0) {
+    if (m_doc->rangeFrom()) { // chosen frames, for the selected part
+        for (int r = 0; r < m_rows.size(); ++r)
+            if (m_rows[r].part == m_doc->selected() && m_rows[r].value < 0) {
+                p.setClipRect(kLeft, kHead, right - kLeft, bottom - kHead);
+                const QRect box(QPoint(xOf(m_doc->rangeFrom()), yOf(r)), QPoint(xOf(m_doc->rangeTo() + 1) - 2, yOf(r) + kRow - 2));
+                QColor c = k.accent;
+                c.setAlphaF(0.3f);
+                p.fillRect(box, c);
+                p.setPen(QPen(k.accent, 1));
+                p.setBrush(Qt::NoBrush);
+                p.drawRect(box);
+                p.setClipRect(0, kHead, right, bottom - kHead);
+            }
+    }
+    if (m_drag == Reorder && m_dropAt >= 0 && m_dropOn < 0) {
         int y = yOf(int(m_rows.size()));
         for (int r = 0; r < m_rows.size(); ++r)
             if (m_rows[r].part == m_dropAt && m_rows[r].value < 0)
@@ -279,7 +344,7 @@ void Timeline::paintEvent(QPaintEvent*)
     p.fillRect(kLeft - 2, 0, 2, height(), k.line);
     if (s.parts.isEmpty()) {
         p.setPen(k.muted);
-        p.drawText(QRect(0, kHead, kLeft, bottom - kHead), Qt::AlignCenter, "No parts yet.\nImport a picture to begin.");
+        p.drawText(QRect(0, kHead, kLeft, bottom - kHead), Qt::AlignCenter, "No parts yet.\nImport a picture, or draw one.");
     }
 }
 
@@ -337,8 +402,12 @@ void Timeline::mousePressEvent(QMouseEvent* e)
             m_drag = After;
         else if (std::abs(at.x() - xOf(n + 1)) <= 4)
             m_drag = Length;
-        else {
+        else if (e->modifiers() & Qt::ShiftModifier) {
+            m_drag = Range;
+            m_doc->setRange(f, f);
+        } else {
             m_drag = Scrub;
+            m_doc->setRange(0, 0);
             m_doc->setFrame(f);
         }
         return;
@@ -360,9 +429,18 @@ void Timeline::mousePressEvent(QMouseEvent* e)
         m_doc->select(p.id);
         if (e->button() == Qt::LeftButton && m_rows[r].value < 0) {
             m_drag = Reorder;
-            m_dropAt = -1;
+            m_dropAt = m_dropOn = -1;
             m_part = p.id;
         }
+        return;
+    }
+    if (e->button() == Qt::LeftButton && (e->modifiers() & Qt::ShiftModifier)) {
+        // From where it was looked at up to here, or from here on
+        const bool more = m_doc->part() && m_doc->part()->id == p.id;
+        m_doc->select(p.id);
+        m_fromFrame = more ? (m_doc->rangeFrom() ? (f < m_doc->rangeFrom() ? m_doc->rangeTo() : m_doc->rangeFrom()) : m_doc->frame()) : f;
+        m_drag = Range;
+        m_doc->setRange(m_fromFrame, f);
         return;
     }
     m_doc->select(p.id);
@@ -370,6 +448,8 @@ void Timeline::mousePressEvent(QMouseEvent* e)
         m_doc->setFrame(f);
         return;
     }
+    if (!m_doc->inRange(f))
+        m_doc->setRange(0, 0);
     m_part = p.id;
     if (m_rows[r].value < 0 && !p.locked) {
         const int end = p.last ? std::min(p.last, m_doc->scene().length) : m_doc->scene().length;
@@ -379,7 +459,7 @@ void Timeline::mousePressEvent(QMouseEvent* e)
             m_drag = Last;
     }
     if (m_drag == None) {
-        m_drag = p.hasPose(f) && !p.locked ? MovePose : Scrub;
+        m_drag = p.hasPose(f) && p.lookFrame(f) == f && !p.locked ? MovePose : Scrub;
         m_doc->setFrame(f);
     }
 }
@@ -402,6 +482,8 @@ void Timeline::mouseMoveEvent(QMouseEvent* e)
     const int f = std::clamp(frameAt(at.x()), 1, m_doc->scene().length);
     if (m_drag == Scrub)
         return m_doc->setFrame(f);
+    if (m_drag == Range)
+        return m_doc->setRange(m_fromFrame, f);
     const int edge = int(std::lround(double(at.x() - kLeft + m_h->value()) / m_fw)) + 1; // nearest line: the one before this frame
     if (m_drag == Before || m_drag == After) {
         const int now = m_doc->frame();
@@ -417,7 +499,12 @@ void Timeline::mouseMoveEvent(QMouseEvent* e)
     m_moved = true;
     if (m_drag == Reorder) {
         const int r = rowAt(std::max(kHead, at.y()));
+        m_dropOn = -1;
         m_dropAt = r < 0 ? int(m_doc->scene().parts.size()) : m_rows[r].part;
+        if (r >= 0 && m_rows[r].value < 0 && std::abs(at.y() - yOf(r) - kRow / 2) <= 6 && m_doc->scene().parts[m_rows[r].part].id != m_part) {
+            m_dropOn = m_rows[r].part; // right on another part: attach
+            return update();
+        }
         if (r >= 0) { // the lower half of a part (with its open values) means after it
             int top = r, rows = 1;
             while (top > 0 && m_rows[top - 1].part == m_rows[r].part)
@@ -446,8 +533,8 @@ void Timeline::mouseMoveEvent(QMouseEvent* e)
         p.last = end >= s.length ? 0 : end;
     } else if (m_drag == MovePose) {
         // Over another pose it takes that one's place.
-        Pose q = p.pose(m_fromFrame);
-        p.poses.removeAt(p.poseIndex(m_fromFrame));
+        Pose q = p.poses[p.keyIndex(m_fromFrame)];
+        p.poses.removeAt(p.keyIndex(m_fromFrame));
         q.frame = f;
         p.poses.removeIf([f](const Pose& o) { return o.frame == f; });
         p.poses.insert(std::lower_bound(p.poses.begin(), p.poses.end(), q, [](const Pose& a, const Pose& b) { return a.frame < b.frame; }), q);
@@ -470,7 +557,19 @@ void Timeline::mouseReleaseEvent(QMouseEvent* e)
         return;
     const Drag was = m_drag;
     m_drag = None;
-    if (was == Reorder && m_moved && m_dropAt >= 0) {
+    if (was == Reorder && m_moved && m_dropOn >= 0) {
+        const int from = m_doc->scene().indexOf(m_part);
+        Project next = m_doc->project();
+        if (from >= 0 && next.scenes[0].canAttach(from, m_dropOn)) {
+            if (next.scenes[0].parentOf(from) != m_dropOn) {
+                next.scenes[0].attach(from, m_dropOn, m_doc->frame(), false);
+                m_doc->apply(next, "Attach Part");
+                emit say("Attached. It now moves and turns with \"" + next.scenes[0].parts[m_dropOn].name + "\".");
+            }
+        } else {
+            emit say("That part is attached to this one already, so it can't go the other way around.");
+        }
+    } else if (was == Reorder && m_moved && m_dropAt >= 0) {
         Project next = m_doc->project();
         auto& parts = next.scenes[0].parts;
         const int from = next.scenes[0].indexOf(m_part);
@@ -480,11 +579,11 @@ void Timeline::mouseReleaseEvent(QMouseEvent* e)
             m_doc->apply(next, "Change Order");
         }
     } else if (m_doc->previewing()) {
-        const char* names[] = {"", "", "", "", "Length of Animation", "Move Pose", "Part Appears", "Part Disappears", ""};
+        const char* names[] = {"", "", "", "", "Length of Animation", "Move Pose", "Part Appears", "Part Disappears", "", ""};
         if (m_moved)
             m_doc->apply(m_doc->project(), names[was]);
     }
-    m_dropAt = -1;
+    m_dropAt = m_dropOn = -1;
     updateScroll();
     update();
 }
@@ -592,7 +691,9 @@ bool Timeline::event(QEvent* e)
         } else if (h->y() < 10 && m_onion && h->x() > kLeft) {
             t = "Drag the green or red end to see more or fewer faint copies";
         } else if (r >= 0 && h->x() < kLeft) {
-            t = "Drag to change what is in front. Double-click to rename.";
+            t = "Drag between two parts to change what is in front, or onto another part to attach it. Double-click to rename.";
+        } else if (r >= 0 && m_rows[r].value < 0) {
+            t = "Squares are poses. Hold Shift and drag to choose several frames.";
         }
         if (t.isEmpty())
             QToolTip::hideText();

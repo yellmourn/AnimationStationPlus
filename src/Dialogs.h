@@ -2,8 +2,10 @@
 
 #include "Gif.h"
 #include "Model.h"
+#include "Psd.h"
 
 #include <QDialog>
+#include <QHash>
 
 class QCheckBox;
 class QComboBox;
@@ -69,6 +71,23 @@ public:
 private:
     QComboBox* m_rate;
     QCheckBox* m_keep;
+};
+
+// What becomes of a layered picture: every layer a part, or a group as one part with several drawings.
+class LayersDialog : public QDialog
+{
+    Q_OBJECT
+public:
+    enum Group { Separate, Drawings, OnePicture };
+    LayersDialog(const Asp::Psd::File& f, const QString& name, QWidget* parent = nullptr);
+    QList<Asp::Part> parts(const Asp::Project& into) const; // front to back
+    void setGroup(int layer, Group g);
+
+private:
+    QImage flat(int layer, QPoint* at) const;
+    Asp::Psd::File m_f;
+    QHash<int, QComboBox*> m_groups;
+    QCheckBox* m_fit;
 };
 
 class ExportDialog : public QDialog

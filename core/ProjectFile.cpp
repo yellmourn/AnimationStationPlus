@@ -28,6 +28,30 @@ QPointF xy(const QJsonValue& v)
     const QJsonArray a = v.toArray();
     return {a.at(0).toDouble(), a.at(1).toDouble()};
 }
+QJsonArray points(const QList<QPointF>& l)
+{
+    QJsonArray a;
+    for (const QPointF& p : l)
+        a.append(xy(p));
+    return a;
+}
+QList<QPointF> points(const QJsonValue& v)
+{
+    QList<QPointF> l;
+    for (const QJsonValue& p : v.toArray())
+        l.append(xy(p));
+    return l;
+}
+const char* const kMoves[] = {"hold", "even", "in", "out", "both"};
+const char* const kBends[] = {"none", "grid", "pins", "bones"};
+template<int N>
+int which(const char* const (&names)[N], const QString& s)
+{
+    for (int i = 0; i < N; ++i)
+        if (s == QLatin1String(names[i]))
+            return i;
+    return 0;
+}
 const char* kTooNew = "This project was made with a newer version of AnimationStationPlus. Please update the program to open it.";
 } // namespace
 
@@ -39,18 +63,42 @@ QByteArray sceneToBytes(const Scene& s)
     for (const Part& p : s.parts) {
         QJsonArray drawings, poses;
         for (const DrawingPtr& d : p.drawings) {
-            drawings.append(QJsonObject{{"id", d->id}, {"name", d->name}});
+            drawings.append(QJsonObject{{"id", d->id}, {"name", d->name}, {"at", QJsonArray{d->at.x(), d->at.y()}}});
             if (!written.value(d->id)) {
                 written[d->id] = true;
-                files.append({"drawings/" + d->id + ".png", d->png});
+                files.append({"drawings/" + d->id + ".png", d->png()});
             }
         }
-        for (const Pose& q : p.poses)
-            poses.append(QJsonObject{{"frame", q.frame}, {"pos", xy(q.pos)}, {"angle", q.angle}, {"scale", xy(QPointF(q.sx, q.sy))},
-                                     {"slant", q.slant}, {"opacity", q.opacity}, {"drawing", q.drawing}});
-        parts.append(QJsonObject{{"id", p.id}, {"name", p.name}, {"parent", p.parent}, {"color", p.color.name()}, {"pivot", xy(p.pivot)},
+        for (const Pose& q : p.poses) {
+            QJsonObject o{{"frame", q.frame}, {"pos", xy(q.pos)}, {"angle", q.angle}, {"scale", xy(QPointF(q.sx, q.sy))},
+                          {"slant", q.slant}, {"opacity", q.opacity}, {"drawing", q.drawing}};
+            if (q.order)
+                o["order"] = q.order;
+            if (q.move != Pose::Hold)
+                o["move"] = kMoves[q.move];
+            if (q.pin != Pose::Free)
+                o["pin"] = q.pin == Pose::PinHere ? "here" : "on";
+            if (!q.bend.isEmpty())
+                o["bend"] = points(q.bend);
+            poses.append(o);
+        }
+        QJsonObject part{{"id", p.id}, {"name", p.name}, {"parent", p.parent}, {"color", p.color.name()}, {"pivot", xy(p.pivot)},
                                  {"distance", p.distance}, {"hidden", p.hidden}, {"locked", p.locked}, {"onion", p.onion}, {"first", p.first},
-                                 {"last", p.last}, {"drawings", drawings}, {"poses", poses}});
+                                 {"last", p.last}, {"drawings", drawings}, {"poses", poses}};
+        if (!p.parent.isEmpty())
+            part["anchor"] = xy(p.anchor);
+        if (!p.pivotSet)
+            part["pivotSet"] = false;
+        if (p.loopTo)
+            part["loop"] = QJsonObject{{"from", p.loopFrom}, {"to", p.loopTo}, {"all", p.loopAll}};
+        if (p.bend.kind != Bend::None) {
+            QJsonArray parents;
+            for (int i : p.bend.parents)
+                parents.append(i);
+            part["bend"] = QJsonObject{{"kind", kBends[p.bend.kind]}, {"cols", p.bend.cols}, {"rows", p.bend.rows}, {"stiff", p.bend.stiff},
+                                       {"points", points(p.bend.points)}, {"parents", parents}};
+        }
+        parts.append(part);
     }
     const QJsonObject root{{"format", kFormat}, {"id", s.id}, {"name", s.name}, {"length", s.length}, {"loopStart", s.loopStart},
                            {"loopStop", s.loopStop}, {"background", s.background.name()}, {"parts", parts}};
@@ -96,11 +144,34 @@ bool sceneFromBytes(const QByteArray& data, Scene* s, QString* error)
             const QString id = dv.toObject()["id"].toString();
             DrawingPtr& d = drawings[id];
             if (!d)
-                d = Drawing::fromPng(dv.toObject()["name"].toString(), by.value("drawings/" + id + ".png"), id);
+                d = Drawing::fromPng(dv.toObject()["name"].toString(), by.value("drawings/" + id + ".png"), id, xy(dv.toObject()["at"]).toPoint());
             if (!d)
                 return fail(error, QString("The picture of \"%1\" can't be read.").arg(p.name));
             p.drawings.append(d);
         }
+        p.anchor = xy(o["anchor"]);
+        p.pivotSet = o["pivotSet"].toBool(true);
+        const QJsonObject loop = o["loop"].toObject();
+        p.loopTo = std::max(0, loop["to"].toInt());
+        p.loopFrom = p.loopTo ? std::clamp(loop["from"].toInt(1), 1, p.loopTo) : 0;
+        p.loopAll = loop["all"].toBool();
+        const QJsonObject bend = o["bend"].toObject();
+        Bend& b = p.bend;
+        b.kind = Bend::Kind(which(kBends, bend["kind"].toString()));
+        b.cols = bend["cols"].toInt();
+        b.rows = bend["rows"].toInt();
+        b.stiff = std::clamp(bend["stiff"].toDouble(1.6), 0.5, 10.0);
+        b.points = points(bend["points"]);
+        for (const QJsonValue& v : bend["parents"].toArray())
+            b.parents.append(v.toInt(-1));
+        bool sound = b.kind != Bend::Grid || (b.cols >= 2 && b.rows >= 2 && b.points.size() == qsizetype(b.cols) * b.rows);
+        if (b.kind == Bend::Bones) {
+            sound = b.parents.size() == b.points.size();
+            for (int i = 0; sound && i < b.parents.size(); ++i)
+                sound = i == 0 ? b.parents[i] == -1 : b.parents[i] >= 0 && b.parents[i] < i;
+        }
+        if (!sound)
+            b = {};
         for (const QJsonValue& pv : o["poses"].toArray()) {
             const QJsonObject q = pv.toObject();
             Pose pose;
@@ -113,6 +184,10 @@ bool sceneFromBytes(const QByteArray& data, Scene* s, QString* error)
             pose.slant = q["slant"].toDouble();
             pose.opacity = q["opacity"].toDouble(1);
             pose.drawing = q["drawing"].toInt();
+            pose.order = q["order"].toInt();
+            pose.move = Pose::Move(which(kMoves, q["move"].toString()));
+            pose.pin = q["pin"].toString() == "here" ? Pose::PinHere : q["pin"].toString() == "on" ? Pose::PinGoesOn : Pose::Free;
+            pose.bend = points(q["bend"]);
             p.poses.append(pose);
         }
         std::stable_sort(p.poses.begin(), p.poses.end(), [](const Pose& a, const Pose& b) { return a.frame < b.frame; });
@@ -138,8 +213,11 @@ bool save(const Project& p, const QString& file, QString* error)
             return false;
         scenes.append(QJsonObject{{"id", s.id}, {"name", s.name}});
     }
+    QJsonArray colors;
+    for (const QColor& c : p.colors)
+        colors.append(c.name());
     const QJsonObject production{{"name", p.name}, {"width", p.size.width()}, {"height", p.size.height()},
-                                 {"rate", QJsonArray{p.rate.num, p.rate.den}}, {"scenes", scenes}};
+                                 {"rate", QJsonArray{p.rate.num, p.rate.den}}, {"scenes", scenes}, {"colors", colors}};
     const QJsonObject root{{"program", "AnimationStationPlus"}, {"format", kFormat}, {"productions", QJsonArray{production}}, {"library", QJsonArray{}}};
     return SafeFile::write(file, QJsonDocument(root).toJson(), error);
 }
@@ -162,6 +240,9 @@ bool load(const QString& file, Project* out, QString* error)
     p.rate = {std::max(1, r.at(0).toInt(12)), std::max(1, r.at(1).toInt(1))};
     if (!(p.rate.fps() >= 1 && p.rate.fps() <= 120))
         p.rate = {12, 1};
+    for (const QJsonValue& v : o["colors"].toArray())
+        if (const QColor c(v.toString()); c.isValid())
+            p.colors.append(c);
     const QDir dir = QFileInfo(file).absoluteDir();
     for (const QJsonValue& v : o["scenes"].toArray()) {
         const QString id = v.toObject()["id"].toString(), name = v.toObject()["name"].toString();

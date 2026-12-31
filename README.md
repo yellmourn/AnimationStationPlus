@@ -1,9 +1,16 @@
 # AnimationStationPlus
 
-A free Windows program for making 2D animations by posing pictures frame by frame. It saves animated GIFs and MP4 videos.
+A free Windows program for making 2D animations: draw, build characters from parts, and pose or bend them frame by frame. It saves animated GIFs and MP4 videos.
 
 **Download:** get `AnimationStationPlus-Setup` from the [Releases page](https://github.com/yellmourn/AnimationStationPlus/releases). It runs on Windows 10 (version 1809 or later) and Windows 11.
 
-This is the first stage. You can import pictures, move, turn and resize them in any frame, see faint copies of the frames around, play and loop, and save the result. Drawing, characters with attached parts, sound, scenes and VTubing are planned.
+What works so far:
+
+- **Pose:** import pictures, move, turn and resize them in any frame, see faint copies of the frames around, play and loop.
+- **Draw:** brush, pencil, eraser and fill with pen pressure, several drawings in one part, shift and trace.
+- **Build characters:** cut parts out of a picture, attach them to each other, import layered PSD files, copy poses, smooth movement.
+- **Bend:** grid, pins and bones, arms and legs that follow a hand or foot, pinned feet.
+
+Sound, scenes with a camera, and VTubing are planned.
 
 Created by Jason P. Coding by Claude AI by Anthropic. Free software under the [GNU GPL 3.0](LICENSE).

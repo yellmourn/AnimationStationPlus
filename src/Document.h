@@ -39,6 +39,12 @@ public:
     void select(const QString& partId);
     const Asp::Part* part() const { return selected() < 0 ? nullptr : &scene().parts[selected()]; }
 
+    // Several frames chosen in the timeline (0 = none). What is done to the part then happens in all of them.
+    int rangeFrom() const { return m_from; }
+    int rangeTo() const { return m_to; }
+    bool inRange(int f) const { return m_from > 0 && f >= m_from && f <= m_to; }
+    void setRange(int from, int to);
+
     QSet<QString> solo; // only looked at, not saved
     void soloChanged() { emit changed(); }
 
@@ -46,6 +52,7 @@ signals:
     void changed();          // something to draw is different
     void frameChanged();
     void selectionChanged();
+    void rangeChanged();
     void stateChanged();     // name, saved or not, undo steps
 
 private:
@@ -58,7 +65,7 @@ private:
     void show(const Asp::Project& p);
     Asp::Project m_now;
     QList<Step> m_steps;
-    int m_at = 0, m_savedId = 0, m_nextId = 1, m_frame = 1;
+    int m_at = 0, m_savedId = 0, m_nextId = 1, m_frame = 1, m_from = 0, m_to = 0;
     bool m_previewing = false;
     QString m_file, m_selected;
 };

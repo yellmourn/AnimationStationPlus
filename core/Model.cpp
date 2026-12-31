@@ -1,47 +1,101 @@
 #include "Model.h"
 
+#include "Bend.h"
+
 #include <QBuffer>
+#include <QHash>
 #include <QRegularExpression>
 #include <QUuid>
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 
 namespace Asp {
 
 QString newId() { return QUuid::createUuid().toString(QUuid::Id128).left(12); }
 
-std::shared_ptr<const Drawing> Drawing::fromImage(const QString& name, const QImage& image, const QString& id)
+static std::shared_ptr<Drawing> make(const QString& name, const QImage& image, const QString& id, const QPoint& at)
 {
-    if (image.isNull())
-        return {};
     auto d = std::make_shared<Drawing>();
     d->id = id.isEmpty() ? newId() : id;
     d->name = name;
-    QBuffer b(&d->png);
-    b.open(QIODevice::WriteOnly);
-    if (!image.save(&b, "PNG", 80))
-        return {};
+    d->at = at;
     d->image = image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
     d->image.setDevicePixelRatio(1);
     return d;
 }
 
-std::shared_ptr<const Drawing> Drawing::fromPng(const QString& name, const QByteArray& png, const QString& id)
+QColor partColor(int n)
+{
+    static const char* const colors[] = {"#e8a33d", "#5aa9e6", "#58b27a", "#a58be0", "#e57a8c", "#4fc1c0", "#c9b458", "#b98a68"};
+    return QColor(colors[std::abs(n) % 8]);
+}
+
+std::shared_ptr<const Drawing> Drawing::fromImage(const QString& name, const QImage& image, const QString& id, const QPoint& at)
+{
+    if (image.isNull())
+        return {};
+    auto d = make(name, image, id, at);
+    return d->image.isNull() ? nullptr : d;
+}
+
+std::shared_ptr<const Drawing> Drawing::cropped(const QString& name, const QImage& image, const QPoint& at)
+{
+    int x0 = image.width(), y0 = image.height(), x1 = -1, y1 = -1;
+    for (int y = 0; y < image.height(); ++y) {
+        const QRgb* l = reinterpret_cast<const QRgb*>(image.constScanLine(y));
+        int a = 0, b = image.width() - 1;
+        while (a <= b && !qAlpha(l[a]))
+            ++a;
+        if (a > b)
+            continue;
+        while (!qAlpha(l[b]))
+            --b;
+        x0 = std::min(x0, a);
+        x1 = std::max(x1, b);
+        y0 = std::min(y0, y);
+        y1 = y;
+    }
+    if (x1 < 0) {
+        QImage none(1, 1, QImage::Format_ARGB32_Premultiplied);
+        none.fill(Qt::transparent);
+        return fromImage(name, none, {}, at);
+    }
+    return fromImage(name, image.copy(x0, y0, x1 - x0 + 1, y1 - y0 + 1), {}, at + QPoint(x0, y0));
+}
+
+std::shared_ptr<const Drawing> Drawing::renamed(const QString& n) const
+{
+    auto d = make(n, image, {}, at);
+    QMutexLocker l(&m_lock);
+    d->m_png = m_png;
+    d->m_levels = m_levels;
+    return d;
+}
+
+QByteArray Drawing::png() const
+{
+    QMutexLocker l(&m_lock);
+    if (m_png.isEmpty()) {
+        QBuffer b(&m_png);
+        b.open(QIODevice::WriteOnly);
+        image.save(&b, "PNG", 80);
+    }
+    return m_png;
+}
+
+std::shared_ptr<const Drawing> Drawing::fromPng(const QString& name, const QByteArray& png, const QString& id, const QPoint& at)
 {
     QImage img;
     if (!img.loadFromData(png, "PNG"))
         return {};
-    auto d = std::make_shared<Drawing>();
-    d->id = id;
-    d->name = name;
-    d->png = png;
-    d->image = img.convertToFormat(QImage::Format_ARGB32_Premultiplied);
-    d->image.setDevicePixelRatio(1);
+    auto d = make(name, img, id, at);
+    d->m_png = png;
     return d;
 }
 
-static QImage halved(const QImage& s)
+QImage halved(const QImage& s)
 {
     const int w = std::max(1, (s.width() + 1) / 2), h = std::max(1, (s.height() + 1) / 2);
     QImage o(w, h, QImage::Format_ARGB32_Premultiplied);
@@ -84,7 +138,44 @@ QImage Drawing::reduced(double scale, int* level) const
 bool Pose::sameLook(const Pose& o) const
 {
     return pos == o.pos && angle == o.angle && sx == o.sx && sy == o.sy && slant == o.slant && opacity == o.opacity
-        && drawing == o.drawing;
+        && drawing == o.drawing && order == o.order && bend == o.bend;
+}
+
+void Pose::setBent(int i, const QPointF& v)
+{
+    if (bend.size() <= i)
+        bend.resize(i + 1);
+    bend[i] = v;
+}
+
+Pose Pose::between(const Pose& a, const Pose& b, double t)
+{
+    auto mix = [t](auto x, auto y) { return decltype(x)(x + (y - x) * t); };
+    Pose p = a;
+    p.pos = mix(a.pos, b.pos);
+    p.angle = mix(a.angle, b.angle);
+    p.sx = mix(a.sx, b.sx);
+    p.sy = mix(a.sy, b.sy);
+    p.slant = mix(a.slant, b.slant);
+    p.opacity = mix(a.opacity, b.opacity);
+    for (int i = 0; i < std::max(a.bend.size(), b.bend.size()); ++i)
+        p.setBent(i, mix(a.bent(i), b.bent(i)));
+    return p;
+}
+
+void Pose::setMatrix(const QTransform& t, const QPointF& pivot)
+{
+    pos = t.map(pivot);
+    const double sign = sx < 0 ? -1 : 1; // (a mirrored part stays mirrored the same way)
+    double a = std::atan2(sign * t.m12(), sign * t.m11());
+    sx = sign * std::hypot(t.m11(), t.m12());
+    const double c = std::cos(a), s = std::sin(a);
+    const double across = t.m21() * c + t.m22() * s, down = -t.m21() * s + t.m22() * c;
+    a *= 180 / M_PI;
+    angle = a + 360 * std::round((angle - a) / 360); // as many turns as before
+    sy = down;
+    const double k = std::abs(down) > 1e-9 ? across / down : 0;
+    slant = std::abs(k) < 1e-9 ? 0 : std::atan(k) * 180 / M_PI;
 }
 
 QTransform Pose::matrix(const QPointF& pivot) const
@@ -99,7 +190,7 @@ QTransform Pose::matrix(const QPointF& pivot) const
     return t;
 }
 
-int Part::poseIndex(int frame) const
+int Part::keyIndex(int frame) const
 {
     int i = 0;
     while (i + 1 < poses.size() && poses[i + 1].frame <= frame)
@@ -107,14 +198,35 @@ int Part::poseIndex(int frame) const
     return i;
 }
 
+Pose Part::pose(int frame) const
+{
+    const int f = lookFrame(frame), i = keyIndex(f);
+    Pose p = poses[i];
+    if (p.move != Pose::Hold && i + 1 < poses.size() && f > p.frame) {
+        double t = double(f - p.frame) / (poses[i + 1].frame - p.frame);
+        switch (p.move) {
+        case Pose::EaseIn: t = t * t; break;
+        case Pose::EaseOut: t = 1 - (1 - t) * (1 - t); break;
+        case Pose::EaseBoth: t = t * t * (3 - 2 * t); break;
+        default: break;
+        }
+        p = Pose::between(p, poses[i + 1], t);
+    }
+    p.drawing = drawingIndex(frame);
+    return p;
+}
+
 Pose& Part::poseForEdit(int frame)
 {
-    const int i = poseIndex(frame);
-    if (poses[i].frame == frame)
+    const int f = lookFrame(frame), i = keyIndex(f);
+    if (poses[i].frame == f)
         return poses[i];
-    Pose p = poses[i];
-    p.frame = frame;
-    const int at = poses[i].frame > frame ? i : i + 1; // before the first pose
+    Pose p = pose(frame);
+    p.frame = f;
+    const bool before = poses[i].frame > f; // before the first pose
+    if (p.pin != Pose::Free)
+        p.pin = before ? Pose::Free : Pose::PinGoesOn;
+    const int at = before ? i : i + 1;
     poses.insert(at, p);
     return poses[at];
 }
@@ -122,15 +234,175 @@ Pose& Part::poseForEdit(int frame)
 bool Part::removePose(int frame)
 {
     const int i = poseIndex(frame);
-    if (poses[i].frame != frame || poses.size() < 2)
+    if (!hasPose(frame) || poses.size() < 2)
         return false;
+    // The spot of a pin mustn't get lost with the pose that set it.
+    if (poses[i].pin == Pose::PinHere && i + 1 < poses.size() && poses[i + 1].pin == Pose::PinGoesOn)
+        poses[i + 1].pin = Pose::PinHere;
     poses.removeAt(i);
     return true;
 }
 
+void Part::setDrawing(int frame, int index)
+{
+    const int f = drawingFrame(frame), was = drawingIndex(frame);
+    int i = keyIndex(f);
+    if (poses[i].frame != f) {
+        Part still = *this; // the pose there as it is, whatever repeats
+        still.loopTo = 0;
+        still.poseForEdit(f);
+        poses = still.poses;
+        i = keyIndex(f);
+    }
+    for (; i < poses.size() && poses[i].drawing == was; ++i)
+        poses[i].drawing = index;
+}
+
+void Part::replaceDrawing(int index, const DrawingPtr& d)
+{
+    if (index >= 0 && index < drawings.size() && d)
+        drawings[index] = d;
+}
+
+void Part::removeDrawing(int index)
+{
+    if (drawings.size() < 2 || index < 0 || index >= drawings.size())
+        return;
+    drawings.removeAt(index);
+    for (Pose& p : poses)
+        if (p.drawing >= index && p.drawing > 0)
+            --p.drawing; // frames that used it show the one before it
+}
+
+void Part::changeRange(int from, int to, int length, const Pose& was, const Pose& is)
+{
+    if (to < length && lookFrame(to + 1) == to + 1)
+        poseForEdit(to + 1); // from there on everything stays as it was
+    if (from > 1 && poses[keyIndex(from)].frame < from && poses[keyIndex(from)].move != Pose::Hold)
+        poseForEdit(from - 1).move = Pose::Hold; // (or the way there would change as well)
+    poseForEdit(from);
+    if (to < length && poses[keyIndex(to)].move != Pose::Hold)
+        poseForEdit(to).move = Pose::Hold;
+    for (Pose& p : poses) {
+        if (p.frame < from || p.frame > to)
+            continue;
+        p.pos += is.pos - was.pos;
+        p.angle += is.angle - was.angle;
+        p.slant += is.slant - was.slant;
+        p.sx *= was.sx != 0 ? is.sx / was.sx : 1;
+        p.sy *= was.sy != 0 ? is.sy / was.sy : 1;
+        p.opacity = std::clamp(p.opacity + is.opacity - was.opacity, 0.0, 1.0);
+        p.order += is.order - was.order;
+        for (int i = 0; i < std::max(is.bend.size(), was.bend.size()); ++i)
+            if (is.bent(i) != was.bent(i))
+                p.setBent(i, p.bent(i) + is.bent(i) - was.bent(i));
+    }
+}
+
+void Part::toFrames(int from, int to)
+{
+    Part still = *this;
+    still.loopTo = 0;
+    QList<Pose> all;
+    for (int i = 0; i < poses.size(); ++i) {
+        const Pose& p = poses[i];
+        const int end = i + 1 < poses.size() ? poses[i + 1].frame : p.frame + 1;
+        if (p.move == Pose::Hold || i + 1 == poses.size() || end <= from || p.frame > to) {
+            all.append(p);
+            continue;
+        }
+        for (int f = p.frame; f < end; ++f) {
+            const bool in = f >= from && f <= to;
+            if (f > p.frame && !in && f != to + 1)
+                continue;
+            Pose q = f == p.frame ? p : still.pose(f);
+            q.frame = f;
+            if (f > p.frame && q.pin == Pose::PinHere)
+                q.pin = Pose::PinGoesOn;
+            q.move = in ? Pose::Hold : f == p.frame ? p.move : Pose::Even;
+            all.append(q);
+        }
+    }
+    poses = all;
+}
+
+QList<Pose> Part::strip(int from, int to) const
+{
+    QList<Pose> out;
+    for (int f = from; f <= to; ++f) {
+        const bool own = hasPose(f), ends = f == to && !own && poses[poseIndex(f)].move != Pose::Hold;
+        const bool turn = f > from && drawingIndex(f) != drawingIndex(f - 1);
+        if (f != from && !own && !ends && !turn && !(loopAll && loopTo > 0 && f > loopTo && poses[poseIndex(f)].move != Pose::Hold))
+            continue;
+        Pose p = pose(f);
+        p.frame = f - from;
+        if (!own && p.pin == Pose::PinHere)
+            p.pin = Pose::PinGoesOn;
+        if (f == to)
+            p.move = Pose::Hold;
+        out.append(p);
+    }
+    if (out.first().pin == Pose::PinGoesOn)
+        out.first().pin = Pose::PinHere;
+    return out;
+}
+
+void Part::lay(const QList<Pose>& strip, int at, int count, int length)
+{
+    if (count > 1 && at + count <= length && lookFrame(at + count) == at + count)
+        poseForEdit(at + count);
+    if (at > 1 && poses[keyIndex(at)].frame < at && poses[keyIndex(at)].move != Pose::Hold)
+        poseForEdit(at - 1).move = Pose::Hold;
+    poses.removeIf([&](const Pose& p) { return p.frame >= at && p.frame < at + count; });
+    for (Pose p : strip) {
+        p.frame += at;
+        poses.insert(std::lower_bound(poses.begin(), poses.end(), p, [](const Pose& a, const Pose& b) { return a.frame < b.frame; }), p);
+    }
+}
+
+bool Part::between(int frame, double t)
+{
+    const int f = lookFrame(frame);
+    const Pose *a = nullptr, *b = nullptr;
+    for (const Pose& p : std::as_const(poses)) {
+        if (p.frame < f)
+            a = &p;
+        else if (p.frame > f && !b)
+            b = &p;
+    }
+    if (!a || !b)
+        return false;
+    Pose p = Pose::between(*a, *b, t);
+    if (t > 0.5)
+        p.drawing = b->drawing;
+    Pose& to = poseForEdit(frame);
+    p.frame = to.frame;
+    p.move = to.move;
+    p.pin = to.pin;
+    p.order = to.order;
+    to = p;
+    return true;
+}
+
+int Part::usedFrom(int frame) const
+{
+    int i = keyIndex(drawingFrame(frame));
+    while (i > 0 && poses[i - 1].drawing == poses[i].drawing)
+        --i;
+    return i == 0 ? 1 : poses[i].frame;
+}
+
+int Part::usedTo(int frame, int length) const
+{
+    int i = keyIndex(drawingFrame(frame));
+    while (i + 1 < poses.size() && poses[i + 1].drawing == poses[i].drawing)
+        ++i;
+    return i + 1 < poses.size() ? poses[i + 1].frame - 1 : length;
+}
+
 const Drawing* Part::drawing(int frame) const
 {
-    const int d = pose(frame).drawing;
+    const int d = drawingIndex(frame);
     return d >= 0 && d < drawings.size() ? drawings[d].get() : nullptr;
 }
 
@@ -149,21 +421,226 @@ int Scene::indexOf(const QString& partId) const
     return -1;
 }
 
-QTransform Scene::parentTransform(int part, int frame) const
+QList<int> Scene::family(int part) const
 {
-    QTransform t;
-    int p = indexOf(parts[part].parent);
-    for (int guard = 0; p >= 0 && guard < 256; ++guard) { // (a damaged file could hold a circle)
-        // The child's space is its parent's drawing, so that it moves, turns and grows with it.
-        t = t * parts[p].pose(frame).matrix(parts[p].pivot);
-        p = parts[p].parent.isEmpty() ? -1 : indexOf(parts[p].parent);
-    }
-    return t;
+    QList<int> out{part};
+    for (int k = 0; k < out.size(); ++k)
+        for (int i = 0; i < parts.size(); ++i)
+            if (parts[i].parent == parts[out[k]].id && !out.contains(i))
+                out.append(i);
+    return out;
 }
 
-QTransform Scene::transform(int part, int frame) const
+bool Scene::canAttach(int part, int to) const { return part >= 0 && (to < 0 || !family(part).contains(to)); }
+
+void Scene::place(Stand* s) const
 {
-    return parts[part].pose(frame).matrix(parts[part].pivot) * parentTransform(part, frame);
+    const int n = int(parts.size());
+    s->outer.fill({}, n);
+    s->to.fill({}, n);
+    QHash<QString, int> index;
+    for (int i = 0; i < n; ++i)
+        index.insert(parts[i].id, i);
+    QList<int> state(n, 0); // 0 not yet, 1 waits for what it is attached to (twice = a circle in a damaged file), 2 done
+    for (int start = 0; start < n; ++start) {
+        QList<int> way{start};
+        while (!way.isEmpty()) {
+            const int i = way.last(), up = parts[i].parent.isEmpty() ? -1 : index.value(parts[i].parent, -1);
+            if (state[i] == 2) {
+                way.removeLast();
+                continue;
+            }
+            if (up >= 0 && state[up] == 0) {
+                state[i] = 1;
+                way.append(up);
+                continue;
+            }
+            if (up >= 0 && state[up] == 2) // the space of that part's drawings, so that it moves, turns and grows with it
+                s->outer[i] = Bending::at(parts[up].bend, s->pose[up], parts[i].anchor) * s->to[up];
+            s->to[i] = s->pose[i].matrix(parts[i].pivot) * s->outer[i];
+            state[i] = 2;
+            way.removeLast();
+        }
+    }
+}
+
+Stand Scene::stand(int frame, bool pins) const
+{
+    Stand s;
+    s.pose.reserve(parts.size());
+    for (const Part& p : parts)
+        s.pose.append(p.pose(frame));
+    place(&s);
+    if (!pins)
+        return s;
+    for (int i = 0; i < parts.size(); ++i) {
+        const Part& p = parts[i];
+        int k = p.poseIndex(frame);
+        if (p.poses[k].pin == Pose::Free)
+            continue;
+        while (k > 0 && p.poses[k].pin == Pose::PinGoesOn && p.poses[k - 1].pin != Pose::Free)
+            --k;
+        const int from = p.poses[k].frame; // where it was put down
+        if (from >= p.lookFrame(frame))
+            continue;
+        const Stand then = stand(from, false);
+        const QPointF hold = Bending::grip(p);
+        Bending::Reach r;
+        r.keep = then.to[i];
+        Bending::reach(*this, &s, i, hold, then.to[i].map(Bending::map(p.bend, then.pose[i], hold)), r);
+    }
+    return s;
+}
+
+QList<int> Scene::order(const Stand& s) const
+{
+    QList<int> o(parts.size());
+    std::iota(o.begin(), o.end(), 0);
+    auto key = [&](int i) { return 2 * (i - s.pose[i].order) - (s.pose[i].order > 0 ? 1 : s.pose[i].order < 0 ? -1 : 0); };
+    std::stable_sort(o.begin(), o.end(), [&](int a, int b) { return key(a) < key(b); });
+    std::reverse(o.begin(), o.end());
+    return o;
+}
+
+void Scene::attach(int part, int to, int frame, bool everywhere)
+{
+    if (!canAttach(part, to))
+        return;
+    const Scene was = *this;
+    Part& p = parts[part];
+    p.parent = to < 0 ? QString() : parts[to].id;
+    p.anchor = {};
+    if (to >= 0) {
+        const Stand s = was.stand(frame);
+        bool ok = false;
+        const QPointF q = s.to[to].inverted(&ok).map(s.to[part].map(p.pivot));
+        p.anchor = ok ? Bending::unmap(parts[to].bend, s.pose[to], q) : parts[to].pivot;
+    }
+    auto convert = [&](Pose& q, int f) { // where it was in the picture, seen from its new place
+        bool ok = false;
+        const QTransform in = stand(f).outer[part].inverted(&ok);
+        if (ok)
+            q.setMatrix(was.stand(f).to[part] * in, p.pivot);
+    };
+    QList<Pose> next;
+    if (!everywhere) {
+        const int current = p.poseIndex(frame);
+        next = p.poses;
+        for (int i = 0; i < next.size(); ++i)
+            convert(next[i], i == current && next[i].move == Pose::Hold ? frame : next[i].frame);
+        p.poses = next;
+        return;
+    }
+    const Part& old = was.parts[part];
+    for (int f = 1; f <= length; ++f) {
+        const Pose& key = old.poses[old.poseIndex(f)];
+        Pose q = old.pose(f);
+        const bool own = key.frame == f;
+        q.frame = f;
+        q.move = Pose::Hold;
+        if (!old.loopAll)
+            q.drawing = key.drawing;
+        if (!own && q.pin == Pose::PinHere)
+            q.pin = Pose::PinGoesOn;
+        if (!next.isEmpty())
+            q.angle = next.last().angle; // (the number of turns)
+        convert(q, f);
+        if (!next.isEmpty() && !own) {
+            const Pose& l = next.last();
+            if (std::hypot(q.pos.x() - l.pos.x(), q.pos.y() - l.pos.y()) < 1e-6 && std::abs(q.angle - l.angle) < 1e-6 && std::abs(q.sx - l.sx) < 1e-9
+                && std::abs(q.sy - l.sy) < 1e-9 && std::abs(q.slant - l.slant) < 1e-6 && q.drawing == l.drawing && q.opacity == l.opacity && q.bend == l.bend && q.order == l.order)
+                continue;
+        }
+        next.append(q);
+    }
+    p.poses = next;
+    if (p.loopAll)
+        p.loopFrom = p.loopTo = 0; // (what repeated is written out now)
+}
+
+void Scene::removePart(int part)
+{
+    const QString id = parts[part].id;
+    for (int i = 0; i < parts.size(); ++i)
+        if (parts[i].parent == id)
+            attach(i, parentOf(part), 1, true);
+    parts.removeAt(part);
+}
+
+void Scene::setPin(int part, int frame, bool on)
+{
+    // What the pin did to the limb becomes ordinary poses in this frame, so nothing jumps.
+    const Stand now = stand(frame), plain = stand(frame, false);
+    for (int i = 0; i < parts.size(); ++i)
+        if (now.pose[i].angle != plain.pose[i].angle || now.pose[i].bend != plain.pose[i].bend) {
+            Pose& q = parts[i].poseForEdit(frame);
+            q.angle = now.pose[i].angle;
+            q.bend = now.pose[i].bend;
+        }
+    Part& p = parts[part];
+    p.poseForEdit(frame);
+    int k = p.poseIndex(frame);
+    p.poses[k].pin = on ? Pose::PinHere : Pose::Free;
+    for (++k; k < p.poses.size() && p.poses[k].pin != Pose::PinHere; ++k)
+        p.poses[k].pin = on ? Pose::PinGoesOn : Pose::Free;
+}
+
+void Scene::insertFrames(int at, int count)
+{
+    const bool loopGrows = loopStop >= at && loopStop < length;
+    setLength(length + count);
+    if (loopGrows)
+        loopStop = std::min(length, loopStop + count);
+    for (Part& p : parts) {
+        for (Pose& q : p.poses)
+            if (q.frame > at)
+                q.frame += count;
+        if (p.first > at)
+            p.first += count;
+        if (p.last && p.last >= at)
+            p.last += count;
+        if (p.loopTo) {
+            p.loopFrom += p.loopFrom > at ? count : 0;
+            p.loopTo += p.loopTo >= at ? count : 0;
+        }
+    }
+}
+
+void Scene::removeFrames(int at, int count)
+{
+    count = std::min({count, length - 1, length - at + 1});
+    const int end = at + count; // the first frame that stays
+    auto moved = [&](int f) { return f >= end ? f - count : std::min(f, at); };
+    for (Part& p : parts) {
+        bool gone = p.poses[p.keyIndex(at)].move != Pose::Hold; // is there anything to take over?
+        for (const Pose& q : std::as_const(p.poses))
+            gone = gone || (q.frame >= at && q.frame < end);
+        if (gone && end <= length && p.lookFrame(end) == end)
+            p.poseForEdit(end); // (it takes over from the frames that go)
+        QList<Pose> next;
+        for (Pose q : std::as_const(p.poses)) {
+            if (q.frame >= at && q.frame < end)
+                continue;
+            q.frame = moved(q.frame);
+            next.append(q);
+        }
+        if (next.isEmpty()) {
+            next.append(p.poses[0]);
+            next[0].frame = std::min(next[0].frame, at);
+        }
+        if (next[0].pin == Pose::PinGoesOn)
+            next[0].pin = Pose::PinHere;
+        p.poses = next;
+        p.first = moved(p.first);
+        if (p.last)
+            p.last = std::max(p.first, p.last >= end ? p.last - count : std::min(p.last, std::max(1, at - 1)));
+        if (p.loopTo) {
+            const int stop = p.loopTo >= end ? p.loopTo - count : std::min(p.loopTo, at - 1);
+            p.loopFrom = moved(p.loopFrom);
+            p.loopTo = stop >= p.loopFrom ? stop : 0;
+        }
+    }
+    setLength(length - count);
 }
 
 double Scene::opacity(int part, int frame) const { return std::clamp(parts[part].pose(frame).opacity, 0.0, 1.0); }
@@ -203,6 +680,25 @@ Project Project::blank(const QSize& size, const Rate& rate, int length)
     return p;
 }
 
+Part Project::drawingPart(const QString& name, int detail) const
+{
+    detail = std::clamp(detail, 1, 8);
+    Part p;
+    p.id = newId();
+    p.name = name;
+    p.color = partColor(int(scenes[0].parts.size()));
+    p.pivot = QPointF(size.width(), size.height()) * detail / 2;
+    p.pivotSet = false;
+    QImage none(1, 1, QImage::Format_ARGB32_Premultiplied);
+    none.fill(Qt::transparent);
+    p.drawings = {Drawing::cropped("1", none, p.pivot.toPoint())};
+    Pose q;
+    q.pos = QPointF(size.width() / 2.0, size.height() / 2.0);
+    q.sx = q.sy = 1.0 / detail;
+    p.poses = {q};
+    return p;
+}
+
 void Project::setRate(const Rate& r, bool keepTime)
 {
     const double k = r.fps() / rate.fps();
@@ -225,6 +721,10 @@ void Project::setRate(const Rate& r, bool keepTime)
             p.first = start(p.first);
             if (p.last)
                 p.last = std::max(p.first, end(p.last));
+            if (p.loopTo) {
+                p.loopFrom = start(p.loopFrom);
+                p.loopTo = std::max(p.loopFrom, end(p.loopTo));
+            }
         }
         s.length = end(s.length);
         s.loopStop = std::clamp(end(s.loopStop), 1, s.length);
