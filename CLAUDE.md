@@ -1,0 +1,22 @@
+# AnimationStationPlus: notes for Claude
+
+- Jason does not write code. Claude writes everything; Jason tests installers from GitHub Releases. Explain in plain language.
+  Say clearly what hasn't been tested on a real PC. The About window says "Created by Jason P" and "Coding by Claude AI by Anthropic";
+  no last name anywhere in the program or on public pages. American spelling.
+- Look: strongly inspired by Toon Boom Harmony (Jason's wish), but only our own names, icons and artwork.
+- All code goes here. PhotoEditorPlus is only a source to copy from: never change it.
+- C++17 + Qt 6 Widgets, Windows 10 1809+. CI: Qt 6.8.3 MSVC; must also compile with Qt 6.4 (local checks on Linux).
+- `core/` (static lib aspcore, no widgets; the later companion app will use it): `Model` (plain values, copying is cheap, undo = copies),
+  `Render` (always from original pixels), `ProjectFile` (folder + one zip per scene, `kFormat`), `Zip`, `Gif`, `Video` (FFmpeg as its own
+  process), `Recovery` (unsaved work), `SafeFile` (never write over a person's file directly).
+- `src/`: `Document` (apply/preview, undo, frame, selection), `Canvas`, `Timeline` (also the list of parts), `MainWindow` (all commands in
+  `makeActions`, ids in `m_actions`), `Dialogs`, `Splash`, `Theme` (colors, icons as SVG paths).
+- A frame without a pose uses the last pose before it. A part's position is where its turning point is, in the drawing space of its parent.
+  Attaching (`Part::parent`), slant, opacity and several drawings are in the format and the renderer, but have no controls yet (stages 2 and 3).
+- Don't use QKeySequence::Undo (on Windows it holds Alt+Backspace too). Never name a member slots or signals.
+- Saved panel arrangements: raise `kLayoutVersion` in MainWindow.cpp when panels change.
+- Checks: `cmake -S . -B build -G Ninja && cmake --build build && QT_QPA_PLATFORM=offscreen build/aspcheck [folder for pictures]`. A new command or
+  feature gets a check there. `ASP_AUTOSAVE_SECONDS` = shorter autosave.
+- Every push to main publishes a release: one pull request for what belongs in one release, and rewrite `installer/whats-new.md` for it.
+- Something new by others needs an entry in resources/licenses/others.html.
+- Installer: `installer/AnimationStationPlus.iss`; raise `AgreementVersion` when the agreement's meaning changes. Silent installs need `/IAGREE`.
