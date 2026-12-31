@@ -1,0 +1,104 @@
+#pragma once
+
+#include "Canvas.h"
+#include "Document.h"
+#include "Recovery.h"
+
+#include <QElapsedTimer>
+#include <QMainWindow>
+#include <QTimer>
+
+#include <functional>
+#include <memory>
+
+class QActionGroup;
+class QComboBox;
+class QDockWidget;
+class QDoubleSpinBox;
+class QLabel;
+class QSlider;
+class QSpinBox;
+class QStackedWidget;
+class QThread;
+class QToolButton;
+class Timeline;
+
+class MainWindow : public QMainWindow
+{
+    Q_OBJECT
+public:
+    explicit MainWindow(const QString& recoveryRoot);
+    ~MainWindow() override;
+
+    Document* document() const { return m_doc; }
+    Canvas* canvas() const { return m_canvas; }
+    Timeline* timeline() const { return m_timeline; }
+    QAction* command(const QString& id) const { return m_actions.value(id); }
+    QStringList commands() const { return m_actions.keys(); }
+
+    void openFile(const QString& file);         // a project or pictures
+    int importPictures(const QStringList& files); // how many came in
+    void offerRecovery();
+    bool saveTo(const QString& file);
+    void autosaveNow();
+    void waitForAutosave();
+
+protected:
+    void closeEvent(QCloseEvent* e) override;
+    void showEvent(QShowEvent* e) override;
+
+private:
+    QAction* add(const QString& id, const QString& text, const QString& icon, const QList<QKeySequence>& keys, const std::function<void()>& run);
+    void makeActions();
+    void makeMenus();
+    void makeToolBar();
+    void makePanels();
+    QWidget* makeTools();
+    QWidget* makeToolOptions();
+    QWidget* makePose();
+    QWidget* makeTimeline();
+    QDockWidget* dock(const QString& id, const QString& title, QWidget* inside);
+    void defaultLayout();
+    void fillLayouts();
+    void refreshIcons();
+    void refreshState();  // titles, what can be used
+    void refreshFrame();
+    void refreshPose();
+    void editPose(const QString& name, const QString& key, const std::function<void(Asp::Pose&)>& change);
+    void editScene(const QString& name, const std::function<bool(Asp::Project&)>& change, const QString& key = {});
+    void setPlaying(bool on);
+    void playTick();
+    void jumpPose(int direction);
+    bool maybeSave();
+    bool save();
+    bool saveAs();
+    void open(const QString& project);
+    void remember(const QString& file);
+    void exportFile();
+
+    Document* m_doc;
+    Canvas* m_canvas = nullptr;
+    Timeline* m_timeline = nullptr;
+    QHash<QString, QAction*> m_actions;
+    QList<QPair<QAction*, QString>> m_icons;
+    QActionGroup* m_tools = nullptr;
+    QMenu *m_recent = nullptr, *m_layouts = nullptr, *m_poseMenu = nullptr;
+    QList<QDockWidget*> m_docks;
+    QStackedWidget* m_options = nullptr;
+    QSpinBox *m_frame = nullptr, *m_start = nullptr, *m_stop = nullptr;
+    QToolButton* m_speed = nullptr;
+    QLabel *m_zoomText = nullptr, *m_where = nullptr, *m_hint = nullptr, *m_lengthText = nullptr, *m_poseTitle = nullptr;
+    QDoubleSpinBox *m_x = nullptr, *m_y = nullptr, *m_w = nullptr, *m_hgt = nullptr, *m_angle = nullptr, *m_px = nullptr, *m_py = nullptr;
+    QSlider* m_width = nullptr;
+    bool m_filling = false, m_onion = true, m_shown = false;
+
+    QTimer m_play;
+    QElapsedTimer m_clock;
+    int m_playFrom = 1;
+
+    QString m_recoveryRoot;
+    std::unique_ptr<Asp::Recovery> m_recovery;
+    QTimer m_autosave;
+    QThread* m_saver = nullptr;
+    int m_storedState = -1;
+};

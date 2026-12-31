@@ -1,0 +1,188 @@
+name: Build Windows
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  QT_VERSION: '6.8.3'
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set version
+        shell: pwsh
+        run: echo "APP_VERSION=0.1.${{ github.run_number }}" >> $env:GITHUB_ENV
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          modules: qtimageformats
+          cache: true
+
+      - name: Set up MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Install Ninja and Inno Setup
+        shell: pwsh
+        run: choco install ninja innosetup -y --no-progress
+
+      - name: Build
+        shell: pwsh
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DAPP_VERSION="$env:APP_VERSION"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          cmake --build build -- -k 0
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Gather files
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $out = "dist\AnimationStationPlus"
+          New-Item -ItemType Directory -Force -Path $out, "$out\ffmpeg" | Out-Null
+          Copy-Item build\AnimationStationPlus.exe $out
+          Copy-Item installer\agreement.txt "$out\User Agreement.txt"
+          windeployqt --release --no-translations --no-compiler-runtime "$out\AnimationStationPlus.exe"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (-not (Test-Path "$out\imageformats\qwebp.dll")) { Write-Host "::error::the WebP plug-in is missing (loading animation)"; exit 1 }
+          # The Visual C++ runtime next to the program, so no separate install is needed.
+          Get-ChildItem "$env:VCToolsRedistDir\x64\Microsoft.VC*.CRT\*.dll" | Copy-Item -Destination $out
+          # FFmpeg (GPL build, like the program): the newest release branch. The "latest" release is taken down and put up again every
+          # day, so the dated ones are the spare. Signed in, because the limit for anonymous questions is shared.
+          $headers = @{ "User-Agent" = "asp-ci"; Accept = "application/vnd.github+json"; Authorization = "Bearer $env:GH_TOKEN" }
+          $api = "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases"
+          $urls = @()
+          foreach ($from in "$api/tags/latest", "$api`?per_page=10") {
+            try {
+              foreach ($rel in @(Invoke-RestMethod -Uri $from -Headers $headers | ForEach-Object { $_ })) {
+                $asset = $rel.assets | Where-Object { $_.name -match '^ffmpeg-n[0-9.]+-.*win64-gpl-shared-[0-9.]+\.zip$' } |
+                  Sort-Object { [version]($_.name -replace '^.*-shared-([0-9]+\.[0-9]+).*$', '$1') } -Descending | Select-Object -First 1
+                if ($asset) { $urls += $asset.browser_download_url }
+              }
+            } catch { Write-Host "FFmpeg lookup failed ($from): $_" }
+          }
+          $ok = $false
+          foreach ($u in ($urls | Select-Object -Unique -First 4)) {
+            for ($i = 1; $i -le 2 -and -not $ok; $i++) {
+              try { Invoke-WebRequest -Uri $u -OutFile ffmpeg.zip -UseBasicParsing; $ok = $true; Write-Host "FFmpeg: $u" }
+              catch { Write-Host "FFmpeg download failed ($u): $_"; Start-Sleep -Seconds 5 }
+            }
+            if ($ok) { break }
+          }
+          if (-not $ok) { Write-Host "::error::FFmpeg could not be downloaded. Run this again later."; exit 1 }
+          Expand-Archive ffmpeg.zip -DestinationPath ffmpeg-dl -Force
+          $bin = Get-ChildItem ffmpeg-dl -Recurse -Directory -Filter bin | Select-Object -First 1
+          Copy-Item "$($bin.FullName)\ffmpeg.exe" "$out\ffmpeg"
+          Get-ChildItem "$($bin.FullName)\*.dll" | Copy-Item -Destination "$out\ffmpeg"
+          Get-ChildItem ffmpeg-dl -Recurse -File -Filter LICENSE* | Select-Object -First 1 | Copy-Item -Destination "$out\ffmpeg\LICENSE.txt"
+          Get-ChildItem $out -Recurse | Measure-Object Length -Sum | Out-Host
+
+      - name: Automatic checks
+        shell: pwsh
+        run: |
+          # In a folder with letters outside English, like a user name can have, with only the files of the installer.
+          $dir = Join-Path $env:RUNNER_TEMP "Zo$([char]0xEB) $([char]0x141) checks"
+          Copy-Item -Recurse dist\AnimationStationPlus $dir
+          Copy-Item build\aspcheck.exe $dir
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $env:ASP_NEEDS_FFMPEG = "1"
+          $env:QT_FORCE_STDERR_LOGGING = "1"
+          & "$dir\aspcheck.exe" (Join-Path $env:RUNNER_TEMP "pictures") 2>&1 | Out-Host
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error::the automatic checks failed"; exit 1 }
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVersion=$env:APP_VERSION installer\AnimationStationPlus.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # An older one, only to try the update
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVersion=0.0.1 /O"$env:RUNNER_TEMP" /Fold-setup installer\AnimationStationPlus.iss | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Try the installer
+        shell: pwsh
+        run: |
+          $new = "dist\AnimationStationPlus-Setup-$env:APP_VERSION.exe"
+          $old = Join-Path $env:RUNNER_TEMP "old-setup.exe"
+          $dir = Join-Path $env:RUNNER_TEMP "Installed"
+          $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8D0F4B6E-52C7-4E0A-9B1D-7A35C2E96F14}_is1"
+          function Run($file, $more) {
+            $p = Start-Process $file -ArgumentList (@("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART") + $more) -PassThru
+            if (-not $p.WaitForExit(240000)) { $p.Kill(); throw "$file hangs" }
+            return $p.ExitCode
+          }
+          function Version { (Get-ItemProperty $key -ErrorAction SilentlyContinue).DisplayVersion }
+          $code = Run $new @("/DIR=`"$dir`"")
+          if ($code -eq 0 -or (Test-Path $dir)) { throw "it installed without the agreement" }
+          if ((Run $old @("/IAGREE", "/DIR=`"$dir`"")) -ne 0 -or (Version) -ne "0.0.1") { throw "the first install failed" }
+          if ((Run $new @()) -ne 0 -or (Version) -ne $env:APP_VERSION) { throw "the update failed" }
+          if ((Run $old @()) -eq 0 -or (Version) -ne $env:APP_VERSION) { throw "an older installer replaced a newer program" }
+          Remove-Item "$dir\Qt6Core.dll"
+          if ((Run $new @()) -ne 0 -or -not (Test-Path "$dir\Qt6Core.dll")) { throw "the repair failed" }
+
+          # The installed program itself, without anything of the build on the PATH
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          function Shot($name) {
+            $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+            $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $i.Save((Join-Path $env:RUNNER_TEMP "pictures\$name.png"))
+          }
+          $p = Start-Process "$dir\AnimationStationPlus.exe" -ArgumentList "`"$(Resolve-Path resources\app.png)`"" -PassThru
+          Start-Sleep -Milliseconds 2500
+          Shot "installed-1-loading"
+          Start-Sleep -Seconds 6
+          Shot "installed-2-window"
+          $p.Refresh()
+          if ($p.HasExited) { throw "the installed program ended by itself ($($p.ExitCode))" }
+          Write-Host "Window: $($p.MainWindowTitle)"
+          if ($p.MainWindowTitle -notmatch "AnimationStationPlus") { throw "the installed program shows no window" }
+          $p.Kill(); $p.WaitForExit()
+
+          if ((Run "$dir\unins000.exe" @()) -ne 0) { throw "the uninstall failed" }
+          for ($i = 0; $i -lt 30 -and (Test-Path "$dir\AnimationStationPlus.exe"); $i++) { Start-Sleep 1 }
+          if ((Test-Path "$dir\AnimationStationPlus.exe") -or (Version)) { throw "the uninstall left the program behind" }
+
+      - name: Pictures of the program
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: pictures
+          path: ${{ runner.temp }}/pictures
+          retention-days: 7
+
+      - name: Keep the installer
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: AnimationStationPlus-${{ env.APP_VERSION }}
+          path: dist/*.exe
+          retention-days: 7
+
+      - name: Publish release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.APP_VERSION }}
+          name: AnimationStationPlus ${{ env.APP_VERSION }}
+          body_path: installer/whats-new.md
+          files: dist/AnimationStationPlus-Setup-*.exe

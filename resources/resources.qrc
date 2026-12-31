@@ -1,0 +1,14 @@
+<RCC>
+    <qresource prefix="/">
+        <file>app.png</file>
+        <file>app.ico</file>
+        <file>loading.webp</file>
+        <file>ui/up.svg</file>
+        <file>ui/down.svg</file>
+        <file>ui/check-dark.svg</file>
+        <file>ui/check-light.svg</file>
+        <file>licenses/others.html</file>
+        <file>licenses/gpl-3.0.txt</file>
+        <file>licenses/lgpl-3.0.txt</file>
+    </qresource>
+</RCC>
