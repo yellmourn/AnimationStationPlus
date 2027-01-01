@@ -33,7 +33,7 @@ void Document::show(const Project& p)
     const int f = std::clamp(m_frame, 1, scene().length);
     if (m_to > scene().length)
         m_from = m_to = 0;
-    const bool lost = !m_selected.isEmpty() && selected() < 0;
+    const bool lost = !m_selected.isEmpty() && !cameraSelected() && selected() < 0;
     if (lost)
         m_selected.clear();
     emit changed();

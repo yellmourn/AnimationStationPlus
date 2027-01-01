@@ -273,7 +273,9 @@ void Canvas::paintEvent(QPaintEvent* e)
         p.drawText(page, Qt::AlignCenter | Qt::TextWordWrap, draws(m_tool) ? "Draw here" : "Drop a picture here, choose Import Picture above,\nor take the brush and draw");
     }
     p.setRenderHint(QPainter::Antialiasing);
+    drawChosen(p);
     drawHandles(p);
+    drawCamera(p);
     drawRig(p);
     drawCursor(p);
 }
@@ -322,7 +324,7 @@ void Canvas::updateCursor(const QPointF& at)
         return setCursor(settings.brush[m_tool - Brush].size * brushScale() > 7 ? Qt::BlankCursor : Qt::CrossCursor); // (a circle shows its size)
     if (m_tool == Fill || m_tool == Pick || m_tool == Cut || m_tool == Bend)
         return setCursor(Qt::CrossCursor);
-    if (m_tool == Trace)
+    if (m_tool == Trace || m_tool == Camera)
         return setCursor(Qt::SizeAllCursor);
     if (m_tool == Reach)
         return setCursor(Qt::PointingHandCursor);
@@ -385,6 +387,11 @@ void Canvas::mousePressEvent(QMouseEvent* e)
     }
     if (m_tool == Reach) {
         startPull(at);
+        return;
+    }
+    if (m_tool == Camera) {
+        m_drag = e->modifiers() & Qt::ShiftModifier ? ZoomCamera : e->modifiers() & Qt::ControlModifier ? TurnCamera : MoveCamera;
+        m_start = m_doc->project();
         return;
     }
     m_grab = hit(at);
@@ -452,6 +459,8 @@ void Canvas::mouseMoveEvent(QMouseEvent* e)
         return dragBend(at);
     if (m_drag == Pull)
         return dragPull(at);
+    if (m_drag == MoveCamera || m_drag == ZoomCamera || m_drag == TurnCamera)
+        return dragCamera(at);
     dragTo(at, e->modifiers());
 }
 
@@ -579,7 +588,7 @@ void Canvas::endDrag(bool keep)
         return;
     if (!keep)
         return m_doc->cancelPreview();
-    const char* names[] = {"", "", "Move", "Turn", "Resize", "Move Turning Point", "", "", "", "Bend", "Pull Limb"};
+    const char* names[] = {"", "", "Move", "Turn", "Resize", "Move Turning Point", "", "", "", "Bend", "Pull Limb", "Move Camera", "Camera Zoom", "Tilt Camera"};
     m_doc->apply(m_doc->project(), names[was]);
 }
 
@@ -639,10 +648,14 @@ void Canvas::keyPressEvent(QKeyEvent* e)
     case Qt::Key_Down: d = {0, 1}; break;
     default: return QWidget::keyPressEvent(e);
     }
-    if (!editable() || m_drag != None)
+    if (m_drag != None)
         return;
     if (e->modifiers() & Qt::ShiftModifier)
         d *= 10;
+    if (m_tool == Camera)
+        return nudgeCamera(d);
+    if (!editable())
+        return;
     Project next = m_doc->project();
     const int i = m_doc->selected(), f = m_doc->frame();
     const QTransform in = next.scenes[0].parentTransform(i, f).inverted();

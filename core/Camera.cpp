@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include <QSet>
+
 namespace Asp {
 
 double Depth::speed(double d) { return d >= kFar / 10 ? 0 : std::min(kFastest, kNear / std::max(1.0, kNear + d)); }
@@ -122,6 +124,33 @@ void Scene::look(Stand* s, int frame) const
     }
     s->cam = cam;
     place(s);
+}
+
+bool Scene::moveNextTo(int part, int other, bool before, int frame)
+{
+    if (part == other || family(part).contains(other))
+        return false;
+    if (parts[part].parent != parts[other].parent)
+        attach(part, parentOf(other), frame, false);
+    QSet<QString> mine, theirs{parts[other].id};
+    for (int i : family(part))
+        mine.insert(parts[i].id);
+    if (!Background::is(parts[other])) // (one with layers in front of everybody counts as where its base is)
+        for (int i : family(other))
+            theirs.insert(parts[i].id);
+    QList<Part> moved, rest;
+    for (const Part& p : std::as_const(parts))
+        (mine.contains(p.id) ? moved : rest).append(p);
+    int at = -1;
+    for (int i = 0; i < rest.size(); ++i)
+        if (theirs.contains(rest[i].id)) {
+            if (before && at < 0)
+                at = i;
+            else if (!before)
+                at = i + 1;
+        }
+    parts = rest.mid(0, at) + moved + rest.mid(at);
+    return true;
 }
 
 void Scene::toView(Part* p, int frame) const

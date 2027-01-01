@@ -17,7 +17,7 @@ class Canvas : public QWidget
 {
     Q_OBJECT
 public:
-    enum Tool { Pose, Pivot, Hand, Zoom, Brush, Pencil, Eraser, Fill, Pick, Cut, Trace, Bend, Reach };
+    enum Tool { Pose, Pivot, Hand, Zoom, Brush, Pencil, Eraser, Fill, Pick, Cut, Trace, Bend, Reach, Camera };
     struct Settings {
         bool move = true, turn = true, resize = true; // which handles work
         bool keepShape = true, snap = false;
@@ -81,7 +81,7 @@ protected:
     void dropEvent(QDropEvent* e) override;
 
 private:
-    enum Drag { None, Pan, Move, Turn, Resize, MovePivot, Draw, CutLine, MoveGhost, BendPoint, Pull };
+    enum Drag { None, Pan, Move, Turn, Resize, MovePivot, Draw, CutLine, MoveGhost, BendPoint, Pull, MoveCamera, ZoomCamera, TurnCamera };
     bool editable() const;
     int hit(const QPointF& at) const; // handle under the mouse, -1 = none
     void updateCursor(const QPointF& at);
@@ -109,6 +109,12 @@ private:
     bool grabGhost(const QPointF& at);
     void drawCursor(QPainter& p);
     QRect cursorRect() const;
+
+    // The camera and what is chosen without handles (CanvasScene.cpp)
+    void dragCamera(const QPointF& at);
+    void drawCamera(QPainter& p);
+    void drawChosen(QPainter& p);
+    void nudgeCamera(const QPointF& by);
 
     // Bending
     void pressBend(QMouseEvent* e);

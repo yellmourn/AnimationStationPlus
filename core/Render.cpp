@@ -82,29 +82,36 @@ void drawBent(QPainter& p, const Drawing& d, const Bend& b, const Pose& q, const
 }
 
 // The picture over and over, to the left and right as far as anything can be seen. In one go, or thin lines would show where two meet.
+constexpr int kEdge = 3;
 void drawEndless(QPainter& p, const Drawing& d, const QTransform& t, double opacity, bool mirrored)
 {
     if (opacity <= 0)
         return;
     int level = 0;
     QImage img = d.reduced(drawnScale(t * p.transform()), &level);
-    if (mirrored) { // (made once for each size)
+    const QSize one = img.size();
+    { // Once (or with its mirror image next to it), with its upper and lower edge a little further: else the lower edge would shine through above
         static QMutex lock;
         static QCache<QString, QImage> cache(256 * 1024); // KB
-        const QString key = d.id + '/' + QString::number(level);
+        const QString key = d.id + (mirrored ? "/m" : "/") + QString::number(level);
         QMutexLocker l(&lock);
         if (const QImage* have = cache.object(key)) {
             img = *have;
         } else {
-            QImage both(img.width() * 2, img.height(), QImage::Format_ARGB32_Premultiplied);
-            if (both.isNull())
+            QImage tile(one.width() * (mirrored ? 2 : 1), one.height() + 2 * kEdge, QImage::Format_ARGB32_Premultiplied);
+            if (tile.isNull())
                 return;
-            both.fill(Qt::transparent);
-            QPainter q(&both);
-            q.drawImage(0, 0, img);
-            q.drawImage(img.width(), 0, img.mirrored(true, false));
-            q.end();
-            img = both;
+            QImage both = img;
+            if (mirrored) {
+                both = QImage(one.width() * 2, one.height(), QImage::Format_ARGB32_Premultiplied);
+                both.fill(Qt::transparent);
+                QPainter q(&both);
+                q.drawImage(0, 0, img);
+                q.drawImage(one.width(), 0, img.mirrored(true, false));
+            }
+            for (int y = 0; y < tile.height(); ++y)
+                std::copy_n(reinterpret_cast<const QRgb*>(both.constScanLine(std::clamp(y - kEdge, 0, one.height() - 1))), tile.width(), reinterpret_cast<QRgb*>(tile.scanLine(y)));
+            img = tile;
             cache.insert(key, new QImage(img), int(img.sizeInBytes() / 1024) + 1);
         }
     }
@@ -116,17 +123,16 @@ void drawEndless(QPainter& p, const Drawing& d, const QTransform& t, double opac
     if (p.hasClipping())
         seen &= p.transform().mapRect(p.clipBoundingRect());
     seen = back.mapRect(seen);
-    const double w = d.image.width() * (mirrored ? 2.0 : 1.0), half = 0.5 * (1 << level);
-    // (half a pixel less above and below: up there the lower edge would shine through)
-    const QRectF area(seen.left() - 2, d.at.y() + half, seen.width() + 4, d.image.height() - 2 * half);
+    const double w = d.image.width() * (mirrored ? 2.0 : 1.0), high = double(d.image.height()) / one.height();
+    const QRectF area(seen.left() - 2, d.at.y(), seen.width() + 4, d.image.height());
     if (area.width() <= 0 || area.height() <= 0)
         return;
     // Counted from the copy that is seen first, so the numbers stay small
     const double start = d.at.x() + std::floor((area.left() - d.at.x()) / w) * w;
     QBrush brush(img);
     QTransform in;
-    in.translate(start, d.at.y());
-    in.scale(w / img.width(), double(d.image.height()) / img.height());
+    in.translate(start, d.at.y() - kEdge * high);
+    in.scale(w / img.width(), high);
     brush.setTransform(in);
     p.save();
     p.setTransform(t, true);
@@ -257,7 +263,7 @@ int partAt(const Scene& s, int frame, const QPointF& at, const QSet<QString>& on
         QPointF q = now.to[i].inverted(&ok).map(at);
         if (d && part.repeat != Part::Once && !Bending::isBent(part.bend, now.pose[i])) {
             const double w = d->image.width(), x = (q.x() - d->at.x()) / w, copy = std::floor(x);
-            q.rx() = d->at.x() + w * (part.repeat == Part::Mirrored && int64_t(copy) % 2 ? 1 - (x - copy) : x - copy);
+            q.rx() = d->at.x() + w * (part.repeat == Part::Mirrored && qint64(copy) % 2 ? 1 - (x - copy) : x - copy);
         }
         if (d && ok && drawnAt(*d, part.bend, now.pose[i], q))
             return i;

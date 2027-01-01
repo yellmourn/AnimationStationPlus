@@ -80,6 +80,7 @@ bool Canvas::prepare(Project* next, int* part)
         for (const Part& p : std::as_const(s.parts))
             n += p.name.startsWith("Drawing ");
         s.parts.prepend(next->drawingPart(QString("Drawing %1").arg(n), settings.detail));
+        s.toView(&s.parts[0], m_doc->frame());
         i = 0;
     }
     Part& p = s.parts[i];

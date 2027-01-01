@@ -278,6 +278,8 @@ struct Scene {
     QList<int> order(const Stand& s) const;       // back to front
     // Attaches (to = -1: detaches). Nothing jumps in `frame`. everywhere: in no other frame either (it then keeps its own way).
     void attach(int part, int to, int frame, bool everywhere);
+    // Puts it and everything on it right before or after another one in the list, on the same branch. Nothing jumps in `frame`.
+    bool moveNextTo(int part, int other, bool before, int frame);
     void removePart(int part);                    // what was attached to it goes to the part it was attached to
     void setPin(int part, int frame, bool on);
     void insertFrames(int at, int count);         // more of frame `at`

@@ -20,6 +20,8 @@ class QCheckBox;
 class ColorPanel;
 class DrawingsPanel;
 class CharacterPanel;
+class ScenePanel;
+class CameraPanel;
 class SoundPanel;
 class QSlider;
 class QSpinBox;
@@ -38,6 +40,8 @@ public:
     Document* document() const { return m_doc; }
     Canvas* canvas() const { return m_canvas; }
     Timeline* timeline() const { return m_timeline; }
+    ScenePanel* scenePanel() const { return m_scene; }
+    CameraPanel* cameraPanel() const { return m_camera; }
     QAction* command(const QString& id) const { return m_actions.value(id); }
     QStringList commands() const { return m_actions.keys(); }
 
@@ -49,6 +53,7 @@ public:
     void addSound(const Asp::SoundPtr& s, Asp::SoundTrack::Kind kind, int frame);
     // Listens to a clip and moves the mouth. mouth "" = a new one of ours.
     bool speak(const QString& clip, const QString& mouth, const QList<int>& shapes, bool english, const QString& words);
+    void arrange(bool drawing) { layout(drawing); } // the panels as they were at first
     void offerRecovery();
     bool saveTo(const QString& file);
     void autosaveNow();
@@ -81,6 +86,8 @@ private:
     void refreshRig();
     void makeCharacterActions();
     void makeSoundActions();
+    void makeSceneActions(); // MainWindowScene.cpp
+    void connectScene();
     int newMouth(Asp::Scene* s) const; // where it is now in the list
     void raise(const char* dock);
     void fillLayouts();
@@ -125,6 +132,8 @@ private:
     DrawingsPanel* m_drawings = nullptr;
     CharacterPanel* m_character = nullptr;
     SoundPanel* m_sound = nullptr;
+    ScenePanel* m_scene = nullptr;
+    CameraPanel* m_camera = nullptr;
     QMenu *m_attach = nullptr;
     QWidget *m_bendNone = nullptr, *m_bendSome = nullptr;
     QLabel* m_bendText = nullptr;
