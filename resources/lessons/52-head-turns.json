@@ -1,0 +1,35 @@
+{
+ "group": "Heads that turn",
+ "lessons": [
+  {"id": "turnaround", "title": "Turn a head all the way to the side", "minutes": 5, "scene": "character-front", "files": "turnaround",
+   "about": "Give a character drawings of its head from halfway and from the side. They turn into each other, as in a cartoon on TV.",
+   "steps": [
+    ["This character is only drawn from the front. Click its head, in the middle of the chin.", "part:Head", "select:Head"],
+    ["Open {menu:turnaround}. For *Turned halfway* choose the picture Halfway, for *From the side* the picture Side. Then press *Make the Turn*.", "menu:turnaround", "change:Turnaround"],
+    ["Drag the point on the left board slowly to the left and back. The head turns to the side, and it is never see-through.", "control:character/Turn board", "change:Turn"],
+    ["The right side was made by mirroring. Drag the point all the way to the right.", "control:character/Turn board", "change:Turn"],
+    ["Now a turn in time. Go to frame 30.", "frame:30", "frame:30"],
+    ["Set *A change takes* to 12 frames.", "control:character/A change takes", ""],
+    ["Drag the point all the way to the left. The head turns until it gets there in frame 30.", "control:character/Turn board", "change:Turn"],
+    ["Go back to frame 1 and play it.", "command:play", "playing"],
+    ["Stop it. For your own character, draw the head three times: from the front, turned halfway, and from the side. Best is a layered file whose layers have the same names as the parts in the timeline. Then it still blinks and speaks.", "command:play", "stopped"]
+   ]},
+  {"id": "head-3d", "title": "A 3D head that looks drawn", "minutes": 6, "scene": "blank",
+   "about": "Put a 3D model into your animation, turn it any way you like, and choose its shadow and ink lines.",
+   "steps": [
+    ["Get the practice head with {menu:model-practice}.", "menu:model-practice", "change:Add 3D Model"],
+    ["This ball turns it. Drag it to the left, until the head looks to the side.", "control:model/Turn ball", "change:Turn Model"],
+    ["Go to frame 12.", "frame:12", "frame:12"],
+    ["Drag the ball to the right, until the head looks at you, or past that.", "control:model/Turn ball", "change:Turn Model"],
+    ["Hold Shift and drag over its row in the timeline, from frame 1 to frame 12. That chooses these frames.", "row:Practice Head", "range"],
+    ["Set *To next pose* in the Pose panel to *Start and end slowly*.", "control:pose/To the next pose", "change:Way to Next Pose"],
+    ["Play it. The head turns smoothly, and every frame is drawn anew.", "command:play", "playing"],
+    ["Stop it.", "command:play", "stopped"],
+    ["Drag the white point to move the light. The shadow follows.", "control:model/Where the light comes from", "change:Look of 3D Model"],
+    ["Make the ink lines thicker or thinner.", "control:model/Width of the lines", "change:Look of 3D Model"],
+    ["Choose *every 2 frames*. Drawn cartoons do that too, so the model looks less like a computer made it.", "control:model/It moves", "change:Look of 3D Model"],
+    ["With *What turns* you turn one joint, such as the head on the neck. Models with more joints can be posed like a doll.", "control:model/What turns", ""],
+    ["Your own models come in with {menu:model-import}: .glb, .vrm, .fbx or .obj, from Blender and other programs.", "menu:model-import", ""]
+   ]}
+ ]
+}

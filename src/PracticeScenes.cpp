@@ -125,3 +125,11 @@ static LessonScene music("character-music", [](Project& p) {
     actor(p, false, 96);
     hear(p, "Music", SoundTrack::Music, 1);
 });
+static LessonScene front("character-front", [](Project& p) { // without the views it has from the side
+    actor(p, true, 48);
+    Scene& s = p.scenes[0];
+    for (int i = 0; i < s.parts.size(); ++i)
+        for (int d = int(s.parts[i].drawings.size()) - 1; d > 0; --d)
+            if (QStringList{"Half left", "Left", "Half right", "Right"}.contains(s.parts[i].drawings[d]->name))
+                s.removeDrawing(i, d);
+});

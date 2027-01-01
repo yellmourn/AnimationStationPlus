@@ -46,7 +46,11 @@ TurnDialog::TurnDialog(const Scene& s, int part, const QString& folder, QWidget*
     auto* row = new QHBoxLayout;
     for (int i = 0; i < 2; ++i) {
         auto* c = new QVBoxLayout;
-        c->addWidget(new QLabel(i ? "<b>From the side</b>" : "<b>Turned halfway</b> (three-quarter)"));
+        auto* title = new QLabel(i ? "From the side" : "Turned halfway");
+        QFont bold = font();
+        bold.setBold(true);
+        title->setFont(bold);
+        c->addWidget(title);
         m_picture[i] = new QLabel;
         m_picture[i]->setFixedHeight(150);
         m_picture[i]->setAlignment(Qt::AlignCenter);

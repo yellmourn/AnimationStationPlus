@@ -430,11 +430,12 @@ bool CharacterPanel::event(QEvent* e)
 {
     const bool done = QWidget::event(e);
     if (e->type() == QEvent::LayoutRequest || e->type() == QEvent::Resize) // (the scroll area doesn't notice by itself)
-        QTimer::singleShot(0, this, [this] {
-            const int high = std::max(minimumSizeHint().height(), parentWidget() ? parentWidget()->height() : 0);
-            if (height() != high)
-                resize(width(), high);
-        });
+        for (int ms : {0, 50}) // (texts and buttons that show for the first time get their real size a little later)
+            QTimer::singleShot(ms, this, [this] {
+                const int high = std::max(minimumSizeHint().height(), parentWidget() ? parentWidget()->height() : 0);
+                if (height() != high)
+                    resize(width(), high);
+            });
     return done;
 }
 
