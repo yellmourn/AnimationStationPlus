@@ -189,7 +189,7 @@ static void files(const QString& dir)
     QFile j(file);
     CHECK(j.open(QIODevice::ReadWrite));
     QByteArray t = j.readAll();
-    t.replace("\"format\": 2", "\"format\": 9");
+    t.replace("\"format\": " + QByteArray::number(ProjectFile::kFormat), "\"format\": 9");
     j.resize(0);
     j.write(t);
     j.close();
@@ -1439,6 +1439,7 @@ int main(int argc, char** argv)
     run("gifs", [&] { gifs(dir.path()); });
     run("video", [&] { video(dir.path()); });
     run("window", [&] { window(dir.path(), shots); });
+    run("cartoon", [&] { cartoon(dir.path(), shots); });
     run("studio", [&] { studio(dir.path(), shots); });
     if (only.contains("speed"))
         speed(dir.path());

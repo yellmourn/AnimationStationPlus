@@ -1,8 +1,13 @@
 #include "MainWindow.h"
 
+#include "Character.h"
+#include "CharacterPanel.h"
 #include "Dialogs.h"
+#include "Lips.h"
 #include "Panels.h"
 #include "ProjectFile.h"
+#include "SoundPanel.h"
+#include "Starter.h"
 #include "Theme.h"
 #include "Timeline.h"
 
@@ -43,7 +48,9 @@
 using namespace Asp;
 
 namespace {
-constexpr int kLayoutVersion = 2; // raise it when panels change: saved arrangements from before are then left alone
+constexpr int kLayoutVersion = 3; // raise it when panels change: saved arrangements from before are then left alone
+const QStringList kSounds{"wav", "mp3", "ogg", "oga", "opus", "flac", "m4a", "aac", "wma", "aif", "aiff", "mp4", "mov", "mkv", "webm", "avi"};
+bool isSound(const QString& file) { return kSounds.contains(QFileInfo(file).suffix().toLower()); }
 const char* const kPictures = "Pictures (*.png *.jpg *.jpeg *.webp *.bmp *.psd *.psb)";
 
 // The head of a panel, looking like a tab. Presses go through to the panel, so it can be dragged by it.
@@ -178,6 +185,25 @@ MainWindow::MainWindow(const QString& recoveryRoot) : m_doc(new Document(this)),
     });
     connect(m_timeline, &Timeline::frameWidthChanged, m_width, &QSlider::setValue);
     connect(m_timeline, &Timeline::menuWanted, this, [this](const QPoint& at, bool) { m_poseMenu->popup(at); });
+    connect(m_timeline, &Timeline::soundWanted, this, [this] { raise("sound"); });
+    connect(m_timeline, &Timeline::boardWanted, this, [this] { raise("character"); });
+    connect(m_character, &CharacterPanel::say, this, &MainWindow::say);
+    connect(m_doc, &Document::frameChanged, this, &MainWindow::hearFrame);
+    m_again.setSingleShot(true);
+    connect(&m_again, &QTimer::timeout, this, [this] {
+        if (m_play.isActive())
+            startSound();
+    });
+    connect(m_doc, &Document::changed, this, [this] { // a volume, a mute... is heard right away
+        if (!m_play.isActive())
+            return;
+        const auto& now = m_doc->scene().sounds;
+        bool same = now.size() == m_playing.size();
+        for (int i = 0; same && i < now.size(); ++i)
+            same = now[i].muted == m_playing[i].muted && now[i].clips == m_playing[i].clips;
+        if (!same)
+            m_again.start(120);
+    });
     connect(Theme::notifier(), &Theme::Notifier::changed, this, &MainWindow::refreshIcons);
     connect(&m_play, &QTimer::timeout, this, &MainWindow::playTick);
     m_play.setTimerType(Qt::PreciseTimer);
@@ -319,6 +345,10 @@ void MainWindow::makeActions()
     auto* loop = add("loop", "&Loop", "loop", {QKeySequence("Ctrl+L")}, {});
     loop->setCheckable(true);
     loop->setChecked(true);
+    connect(loop, &QAction::toggled, this, [this] {
+        if (m_play.isActive())
+            startSound();
+    });
     add("first", "&First Frame", "first", {QKeySequence("Home")}, [this] { m_doc->setFrame(m_doc->scene().loopStart == m_doc->frame() ? 1 : m_doc->scene().loopStart); });
     add("last", "&Last Frame", "last", {QKeySequence("End")}, [this] { m_doc->setFrame(m_doc->scene().loopStop == m_doc->frame() ? m_doc->scene().length : m_doc->scene().loopStop); });
     add("prev", "&Previous Frame", "prev", {QKeySequence(",")}, [this] { m_doc->setFrame(m_doc->frame() - 1); });
@@ -378,6 +408,8 @@ void MainWindow::makeActions()
         m_doc->select(ids.value(s.parts[i].id, copies.first().id));
     });
     add("delete", "D&elete Part", "minus", {QKeySequence("Delete")}, [this] {
+        if (m_doc->sound())
+            return m_actions.value("sound-delete")->trigger();
         const int i = m_doc->selected();
         if (i < 0 || m_doc->part()->locked)
             return;
@@ -467,6 +499,7 @@ void MainWindow::makeActions()
     add("about", "&About AnimationStationPlus", {}, {}, [this] { AboutDialog(this).exec(); });
 
     makeCharacterActions();
+    makeSoundActions();
     m_tools = new QActionGroup(this);
     const struct {
         const char *id, *name, *icon, *key;
@@ -489,6 +522,8 @@ void MainWindow::makeActions()
         auto* a = add(t.id, t.name, t.icon, {QKeySequence(t.key)}, [this, which] {
             m_canvas->setTool(which);
             m_options->setCurrentIndex(which);
+            if (which != Canvas::Pose && which != Canvas::Pivot && which != Canvas::Hand && which != Canvas::Zoom && which != Canvas::Reach)
+                raise("options"); // it has settings that are needed
         });
         a->setCheckable(true);
         m_tools->addAction(a);
@@ -558,8 +593,7 @@ void MainWindow::makeCharacterActions()
         const int i = m_doc->selected();
         if (i >= 0 && !m_doc->part()->locked && m_doc->part()->drawings.size() > 1)
             editScene("Delete Drawing", [&](Project& p) {
-                Part& part = p.scenes[0].parts[i];
-                part.removeDrawing(part.drawingIndex(m_doc->frame()));
+                p.scenes[0].removeDrawing(i, p.scenes[0].parts[i].drawingIndex(m_doc->frame()));
                 return true;
             });
     });
@@ -691,6 +725,272 @@ void MainWindow::makeCharacterActions()
     connect(family, &QAction::toggled, this, [](bool on) { QSettings().setValue("view/family", on); });
 }
 
+void MainWindow::raise(const char* id)
+{
+    for (QDockWidget* d : m_docks)
+        if (d->objectName() == id && !d->isHidden())
+            d->raise();
+}
+
+int MainWindow::newMouth(Scene* s) const
+{
+    const int f = m_doc->frame();
+    Part m = Starter::mouth("Mouth");
+    m.color = partColor(int(s->parts.size()));
+    int head = m_doc->selected();
+    if (head >= 0)
+        if (const int h = Character::find(*s, Character::rootOf(*s, head), "head"); h >= 0)
+            head = h;
+    const QSize size = m_doc->project().size;
+    Asp::Pose& q = m.poses[0];
+    q.pos = {size.width() / 2.0, size.height() / 2.0};
+    q.sx = q.sy = size.height() / 900.0;
+    if (head >= 0 && s->parts[head].drawing(f)) { // in the lower half of the face, as wide as a mouth is
+        const QRectF box = s->parts[head].drawing(f)->rect();
+        const QTransform to = s->transform(head, f);
+        q.pos = to.map(QPointF(box.center().x(), box.top() + box.height() * 0.74));
+        q.sx = q.sy = QLineF(to.map(box.topLeft()), to.map(box.topRight())).length() * 0.3 / 100;
+    }
+    s->parts.insert(std::max(0, head), m);
+    const int at = std::max(0, head);
+    if (head >= 0)
+        s->attach(at, at + 1, f, true);
+    return at;
+}
+
+void MainWindow::makeSoundActions()
+{
+    add("sound-import", "Add So&und…", "sound", {QKeySequence("Ctrl+Shift+I")}, [this] {
+        QSettings s;
+        const QStringList f = QFileDialog::getOpenFileNames(this, "Add Sound", settingsDir(s, "paths/sounds", QStandardPaths::MusicLocation), "Sounds and videos (*." + kSounds.join(" *.") + ")");
+        if (f.isEmpty())
+            return;
+        s.setValue("paths/sounds", QFileInfo(f[0]).absolutePath());
+        importSounds(f);
+    });
+    add("sound-record", "&Record Voice…", "mic", {}, [this] {
+        m_actions.value("play")->setChecked(false);
+        const int at = m_doc->frame();
+        RecordDialog d(m_doc->project().rate, this);
+        connect(&d, &RecordDialog::play, this, [this, at](bool on) {
+            m_actions.value("play")->setChecked(false);
+            m_doc->setFrame(at);
+            m_actions.value("play")->setChecked(on);
+        });
+        if (d.exec() == QDialog::Accepted && d.sound())
+            addSound(d.sound(), SoundTrack::Voice, at);
+    });
+    add("sound-split", "S&plit Here", "cut", {}, [this] {
+        const QString id = m_doc->clip();
+        bool done = false;
+        editScene("Split Sound", [&](Project& p) { return done = p.scenes[0].splitClip(id, m_doc->frame(), p.rate); });
+        if (!done)
+            say("Go to a frame inside the sound first: it is split where that frame begins.");
+    });
+    add("sound-delete", "&Delete Sound", "minus", {}, [this] {
+        const QString id = m_doc->clip();
+        editScene("Delete Sound", [&](Project& p) {
+            p.scenes[0].removeClip(id);
+            return true;
+        });
+        m_doc->selectClip({});
+    });
+    add("sound-length", "Make the Animation as &Long as This Sound", "last", {}, [this] {
+        if (const Clip* c = m_doc->sound()) {
+            const int end = c->start + c->frames(m_doc->project().rate) - 1;
+            editScene("Length of Animation", [&](Project& p) {
+                p.scenes[0].setLength(std::clamp(end, 1, 100000));
+                return true;
+            });
+        }
+    });
+    m_actions.value("sound-record")->setIconText("Record Voice");
+    m_actions.value("sound-import")->setIconText("Add Sound");
+    m_actions.value("sound-split")->setIconText("Split");
+    m_actions.value("sound-delete")->setIconText("Delete");
+    m_actions.value("sound-length")->setIconText("Fit Length");
+    auto* scrub = add("sound-scrub", "&Hear Sound When Going Through Frames", {}, {}, {});
+    scrub->setCheckable(true);
+    scrub->setChecked(QSettings().value("view/scrub", true).toBool());
+    connect(scrub, &QAction::toggled, this, [](bool on) { QSettings().setValue("view/scrub", on); });
+    add("lips", "Make the &Mouth Speak…", "mouth", {}, [this] {
+        m_actions.value("play")->setChecked(false);
+        LipsDialog d(*m_doc, this);
+        if (!d.clip().isEmpty() && d.exec() == QDialog::Accepted)
+            speak(d.clip(), d.mouth(), d.shapes(), d.english(), d.words());
+    });
+    m_actions.value("lips")->setIconText("Make the Mouth Speak");
+    add("mouth-new", "New &Mouth", "plus", {}, [this] {
+        QString id;
+        editScene("New Mouth", [&](Project& p) {
+            id = p.scenes[0].parts[newMouth(&p.scenes[0])].id;
+            return true;
+        });
+        m_doc->select(id);
+        say("A mouth with nine shapes. Put it where it belongs, or draw your own over it.");
+    });
+    // Characters
+    add("character-new", "&Practice Character", "person", {}, [this] {
+        QString id;
+        editScene("Practice Character", [&](Project& p) {
+            id = Starter::addCharacter(&p, {p.size.width() / 2.0, p.size.height() * 0.95}, p.size.height() * 0.85);
+            return true;
+        });
+        m_doc->select(id);
+        raise("character");
+        say("Ready to walk, turn, smile and speak. Drag the points on the boards at the right.");
+    });
+    m_actions.value("character-new")->setIconText("Practice Character");
+    add("roles", "&Who Is Who…", "person", {}, [this] {
+        const int i = m_doc->selected();
+        if (i < 0)
+            return;
+        RolesDialog d(m_doc->scene(), Character::rootOf(m_doc->scene(), i), this);
+        if (d.exec() != QDialog::Accepted)
+            return;
+        const auto roles = d.roles();
+        editScene("Who Is Who", [&](Project& p) {
+            for (Part& q : p.scenes[0].parts)
+                if (roles.contains(q.id))
+                    q.role = roles.value(q.id);
+            return true;
+        });
+    });
+    for (auto [id, text, kind] : {std::tuple{"walk", "W&alk by Itself", Helper::Walk}, {"blink", "&Blink by Itself", Helper::Blink}, {"breathe", "Br&eathe by Itself", Helper::Breathe},
+                                  {"swing", "&Swing This Part by Itself", Helper::Swing}})
+        add(id, text, {}, {}, [this, k = kind] {
+            raise("character");
+            m_character->addHelper(k);
+        });
+    const QString folder = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/Movements";
+    add("movements", "&Ready Movements…", "walk", {QKeySequence("Ctrl+M")}, [this, folder] {
+        m_actions.value("play")->setChecked(false);
+        if (!m_doc->part())
+            return;
+        MovementDialog d(*m_doc, folder, this);
+        if (d.exec() != QDialog::Accepted)
+            return;
+        const Movement m = d.movement();
+        editScene(m.name, [&](Project& p) { return Movements::use(&p.scenes[0], m, m_doc->selected(), m_doc->frame(), p.rate, d.strength(), d.length(), d.times()) > 0; });
+    });
+    m_actions.value("roles")->setToolTip("Who is who: tell which part is the head, which the left arm...");
+    m_actions.value("movements")->setIconText("Movements");
+    add("movement-save", "Sa&ve Movement for Other Characters…", {}, {}, [this, folder] {
+        const int i = m_doc->selected(), from = m_doc->rangeFrom(), to = m_doc->rangeTo();
+        if (i < 0)
+            return;
+        if (to <= from)
+            return say("Hold Shift and drag over the frames of the movement in the timeline first.");
+        bool ok = false;
+        const QString name = QInputDialog::getText(this, "Save Movement", QString("Name of the movement in frames %1 to %2").arg(from).arg(to), QLineEdit::Normal, {}, &ok).trimmed();
+        if (!ok || name.isEmpty())
+            return;
+        const Movement m = Movements::take(m_doc->scene(), Character::rootOf(m_doc->scene(), i), from, to, m_doc->project().rate, name);
+        QString why;
+        if (m.tracks.isEmpty() && m.turn.isEmpty() && m.face.isEmpty())
+            return say("Nothing moves in these frames. Movements that run by themselves have to be turned into poses first.");
+        if (!Movements::save(m, folder, &why))
+            QMessageBox::warning(this, "Save Movement", "It could not be saved.\n\n" + why);
+        else
+            say("Saved. \"" + name + "\" is now in Ready Movements, for every character.");
+    });
+}
+
+int MainWindow::importSounds(const QStringList& files)
+{
+    QList<SoundPtr> all;
+    QStringList problems;
+    if (!runWork(this, files.size() == 1 ? "Reading the sound" : "Reading the sounds", [&](const std::function<bool(double)>& go) {
+            for (int i = 0; i < files.size() && go(double(i) / files.size()); ++i) {
+                QString why;
+                if (const SoundPtr s = Sound::fromFile(files[i], &why))
+                    all.append(s);
+                else
+                    problems << QFileInfo(files[i]).fileName() + ": " + why;
+            }
+        }))
+        return 0;
+    for (const SoundPtr& s : std::as_const(all)) {
+        const QString n = s->name.toLower();
+        const bool voice = n.contains("voice") || n.contains("dialog") || n.contains("speech") || n.contains("line") || n.contains("record");
+        addSound(s, voice ? SoundTrack::Voice : s->seconds() > 20 ? SoundTrack::Music : SoundTrack::Effect, m_doc->frame());
+    }
+    if (!problems.isEmpty())
+        QMessageBox::warning(this, "Add Sound", "This could not be opened:\n\n" + problems.join('\n'));
+    return int(all.size());
+}
+
+void MainWindow::addSound(const SoundPtr& sound, SoundTrack::Kind kind, int frame)
+{
+    const char* const names[] = {"Music", "Voice", "Effect"};
+    Clip c;
+    c.id = newId();
+    c.sound = sound;
+    c.start = frame;
+    editScene(QString("Add ") + names[kind], [&](Project& p) {
+        Scene& s = p.scenes[0];
+        const int end = frame + c.frames(p.rate);
+        int row = -1, same = 0;
+        for (int t = 0; t < s.sounds.size(); ++t) { // a row of its kind with room for it
+            if (s.sounds[t].kind != kind)
+                continue;
+            ++same;
+            const auto& clips = s.sounds[t].clips;
+            if (row < 0 && std::none_of(clips.begin(), clips.end(), [&](const Clip& o) { return o.start < end && o.start + o.frames(p.rate) > frame; }))
+                row = t;
+        }
+        if (row < 0) {
+            s.sounds.append({newId(), same ? QString("%1 %2").arg(names[kind]).arg(same + 1) : QString(names[kind]), kind, false, {}});
+            row = int(s.sounds.size()) - 1;
+        }
+        auto& clips = s.sounds[row].clips;
+        clips.insert(std::lower_bound(clips.begin(), clips.end(), c, [](const Clip& a, const Clip& b) { return a.start < b.start; }), c);
+        return true;
+    });
+    m_doc->selectClip(c.id);
+    raise("sound");
+    if (frame + c.frames(m_doc->project().rate) - 1 > m_doc->scene().length)
+        say("It is longer than the animation. The blue-green line at the end of the timeline can be dragged, or press the last button in the Sound panel.");
+}
+
+bool MainWindow::speak(const QString& id, const QString& mouth, const QList<int>& shapes, bool english, const QString& words)
+{
+    int t = 0, k = 0;
+    if (!m_doc->scene().findClip(id, &t, &k))
+        return false;
+    const Clip clip = m_doc->scene().sounds[t].clips[k];
+    QList<Cue> cues;
+    QString why;
+    bool ok = false;
+    if (!runWork(this, "Listening to the voice", [&](const std::function<bool(double)>& go) { ok = Lips::listen(clip, english, words, &cues, &why, go); }))
+        return false;
+    if (!ok) {
+        QMessageBox::warning(this, "Make the Mouth Speak", why);
+        return false;
+    }
+    QString part;
+    editScene("Make the Mouth Speak", [&](Project& p) {
+        Scene& s = p.scenes[0];
+        int i = mouth.isEmpty() ? newMouth(&s) : s.indexOf(mouth);
+        if (i < 0)
+            return false;
+        if (!mouth.isEmpty())
+            s.parts[i].mouth = shapes;
+        if (s.parts[i].role.isEmpty())
+            s.parts[i].role = "mouth";
+        s.sounds[t].kind = SoundTrack::Voice;
+        Lips::write(&s, i, clip, cues, p.rate);
+        part = s.parts[i].id;
+        return true;
+    });
+    if (part.isEmpty())
+        return false;
+    m_doc->select(part);
+    m_doc->selectClip(id);
+    say("The mouth speaks. Play it, and correct single shapes with the nine pictures in the Sound panel.");
+    return true;
+}
+
 QList<int> MainWindow::chosen() const
 {
     const int i = m_doc->selected();
@@ -778,10 +1078,10 @@ void MainWindow::makeMenus()
         if (m_recent->isEmpty())
             m_recent->addAction("No projects yet")->setEnabled(false);
     });
-    fill(file, {"-", "save", "save-as", "-", "import", "export", "-", "exit"});
+    fill(file, {"-", "save", "save-as", "-", "import", "sound-import", "export", "-", "exit"});
     fill(menuBar()->addMenu("&Edit"), {"undo", "redo", "-", "copy", "paste", "-", "choose-all", "choose-none", "-", "duplicate", "delete"});
     fill(menuBar()->addMenu("&View"), {"zoom-in", "zoom-out", "zoom-fit", "zoom-100", "-", "onion", "-", "theme", "intro"});
-    fill(menuBar()->addMenu("&Play"), {"play", "loop", "-", "first", "prev", "next", "last", "-", "loop-start", "loop-stop", "loop-all"});
+    fill(menuBar()->addMenu("&Play"), {"play", "loop", "sound-scrub", "-", "first", "prev", "next", "last", "-", "loop-start", "loop-stop", "loop-all"});
     m_attach = new QMenu("&Attach To", this);
     connect(m_attach, &QMenu::aboutToShow, this, [this] {
         m_attach->clear();
@@ -809,6 +1109,8 @@ void MainWindow::makeMenus()
     fill(menuBar()->addMenu("&Drawing"), {"drawing-new", "drawing-copy", "import-drawings", "-", "drawing-prev", "drawing-next", "-", "drawing-rename", "drawing-delete", "-", "brush-smaller", "brush-larger"});
     QMenu* animation = menuBar()->addMenu("A&nimation");
     fill(animation, {"pose-add", "pose-remove", "pose-reset", "family", "-", "pose-prev", "pose-next", "-", "to-frames", "repeat", "frame-insert", "frame-remove", "-", "length", "speed", "size", "background"});
+    fill(menuBar()->addMenu("&Character"), {"character-new", "mouth-new", "roles", "-", "walk", "blink", "breathe", "swing", "-", "movements", "movement-save"});
+    fill(menuBar()->addMenu("&Sound"), {"sound-import", "sound-record", "-", "lips", "-", "sound-split", "sound-delete", "sound-length"});
     QMenu* windows = menuBar()->addMenu("&Windows");
     for (QDockWidget* d : m_docks)
         windows->addAction(d->toggleViewAction());
@@ -1531,13 +1833,18 @@ void MainWindow::makePanels()
     m_color = new ColorPanel(m_doc);
     connect(m_color, &ColorPanel::changed, this, &MainWindow::setColor);
     dock("color", "Color", scrolled(m_color));
+    auto command = [this](const QString& id) { return m_actions.value(id); };
+    m_character = new CharacterPanel(m_doc, command);
+    dock("character", "Character", scrolled(m_character));
+    m_sound = new SoundPanel(m_doc, command);
+    dock("sound", "Sound", scrolled(m_sound));
 }
 
 void MainWindow::layout(bool drawing)
 {
     setCorner(Qt::BottomRightCorner, Qt::BottomDockWidgetArea);
     setCorner(Qt::BottomLeftCorner, Qt::BottomDockWidgetArea);
-    QDockWidget *options = m_docks[0], *pose = m_docks[1], *time = m_docks[2], *drawings = m_docks[3], *color = m_docks[4];
+    QDockWidget *options = m_docks[0], *pose = m_docks[1], *time = m_docks[2], *drawings = m_docks[3], *color = m_docks[4], *character = m_docks[5], *sound = m_docks[6];
     for (QDockWidget* d : m_docks) {
         d->setFloating(false);
         removeDockWidget(d);
@@ -1545,17 +1852,21 @@ void MainWindow::layout(bool drawing)
     addDockWidget(Qt::RightDockWidgetArea, options);
     addDockWidget(Qt::RightDockWidgetArea, pose);
     addDockWidget(Qt::BottomDockWidgetArea, time);
+    tabifyDockWidget(options, character);
+    tabifyDockWidget(character, sound);
     tabifyDockWidget(pose, drawings);
     tabifyDockWidget(drawings, color);
     for (QDockWidget* d : m_docks)
         d->show();
     (drawing ? drawings : pose)->raise();
+    options->raise();
     // (sizes only hold once the window has its own)
     auto sizes = [=] {
         resizeDocks({time}, {std::clamp(height() * 3 / 10, 180, 340)}, Qt::Vertical);
         resizeDocks({options, pose}, {320, 320}, Qt::Horizontal);
-        resizeDocks({options, pose}, {310, 370}, Qt::Vertical);
+        resizeDocks({options, pose}, {400, 330}, Qt::Vertical);
         (drawing ? drawings : pose)->raise();
+        options->raise();
     };
     sizes();
     if (m_shown)
@@ -1611,8 +1922,16 @@ void MainWindow::refreshState()
     const bool free = part && !part->locked;
     for (const char* id : {"rename", "duplicate", "forward", "backward", "pose-prev", "pose-next", "copy"})
         m_actions.value(id)->setEnabled(part);
+    for (const char* id : {"roles", "movements", "movement-save", "walk", "blink", "breathe", "swing"})
+        m_actions.value(id)->setEnabled(part);
+    const bool clip = m_doc->sound();
+    for (const char* id : {"sound-split", "sound-delete", "sound-length"})
+        m_actions.value(id)->setEnabled(clip);
+    m_actions.value("lips")->setEnabled(std::any_of(s.sounds.begin(), s.sounds.end(), [](const SoundTrack& t) { return !t.clips.isEmpty(); }));
     for (const char* id : {"delete", "pose-add", "pose-reset", "to-frames", "front-here", "behind-here", "pin", "import-drawings", "drawing-copy", "drawing-rename"})
         m_actions.value(id)->setEnabled(free);
+    if (clip)
+        m_actions.value("delete")->setEnabled(true);
     m_actions.value("paste")->setEnabled(!m_copied.isEmpty());
     m_actions.value("detach")->setEnabled(free && !part->parent.isEmpty());
     m_actions.value("select-up")->setEnabled(part && !part->parent.isEmpty());
@@ -1735,23 +2054,53 @@ void MainWindow::setPlaying(bool on)
         m_playFrom = m_doc->frame();
         m_clock.start();
         m_play.start(std::clamp(int(500 / m_doc->project().rate.fps()), 4, 20));
+        startSound();
     } else {
         m_play.stop();
+        m_out.stop();
+        m_sounding = false;
     }
     m_drawings->setPaused(on);
+    m_character->setPaused(on);
+    m_sound->setPaused(on);
     m_canvas->setPlaying(on);
-    if (!on)
+    if (!on) {
         m_drawings->refresh();
+        m_character->refresh();
+        m_sound->refresh();
+    }
     m_actions.value("play")->setText(on ? "&Pause" : "&Play");
     refreshIcons();
     refreshFrame();
 }
 
+void MainWindow::startSound()
+{
+    const Scene& s = m_doc->scene();
+    m_out.stop();
+    m_playFrom = m_doc->frame();
+    m_clock.start();
+    m_playing = s.sounds;
+    m_sounding = Mixing::audible(s.sounds)
+        && m_out.start(Mixing::feed(s.sounds, m_doc->project().rate, m_playFrom, s.loopStart, s.loopStop, m_actions.value("loop")->isChecked()));
+}
+
+void MainWindow::hearFrame()
+{
+    // A short piece while going through the frames: that is how the right frame for a sound is found
+    if (m_play.isActive() || !isActiveWindow() || !m_actions.value("sound-scrub")->isChecked() || !Mixing::audible(m_doc->scene().sounds))
+        return;
+    const int f = m_doc->frame();
+    const Rate r = m_doc->project().rate;
+    m_out.start(Mixing::feed(m_doc->scene().sounds, r, f, f, f + std::max(1, int(std::ceil(0.08 * r.fps()))) - 1, false));
+}
+
 void MainWindow::playTick()
 {
-    // By the clock: when drawing is slow, frames are skipped and the speed stays right.
+    // By what has come out of the speaker, or by the clock: when drawing is slow, frames are skipped and the speed stays right.
     const Scene& s = m_doc->scene();
-    int f = m_playFrom + int(m_clock.nsecsElapsed() / 1e9 * m_doc->project().rate.fps());
+    const double time = !m_sounding ? m_clock.nsecsElapsed() / 1e9 : m_out.finished() ? 1e6 : std::max(0.0, m_out.heard());
+    int f = m_playFrom + int(std::min(1e8, time * m_doc->project().rate.fps() + 1e-6));
     if (f > s.loopStop) {
         if (!m_actions.value("loop")->isChecked()) {
             m_doc->setFrame(s.loopStop);
@@ -1829,15 +2178,21 @@ void MainWindow::importDrawings(const QStringList& files)
 
 int MainWindow::importPictures(const QStringList& all)
 {
-    QStringList files;
+    QStringList files, sounds;
     int layered = 0;
     for (const QString& file : all) {
+        if (isSound(file)) {
+            sounds << file;
+            continue;
+        }
         QFile f(file);
         if (f.open(QIODevice::ReadOnly) && Psd::isPsd(f.read(4)))
             layered += importLayers(file);
         else
             files << file;
     }
+    if (!sounds.isEmpty())
+        layered += importSounds(sounds);
     if (files.isEmpty())
         return layered;
     Project next = m_doc->project();
@@ -1895,7 +2250,8 @@ void MainWindow::open(const QString& file)
     m_actions.value("play")->setChecked(false);
     Project p;
     QString why;
-    if (!ProjectFile::load(file, &p, &why)) {
+    QStringList notes;
+    if (!ProjectFile::load(file, &p, &why, &notes)) {
         QMessageBox::warning(this, "Open Project", "\"" + QFileInfo(file).fileName() + "\" could not be opened.\n\n" + why);
         return;
     }
@@ -1904,6 +2260,8 @@ void MainWindow::open(const QString& file)
     m_doc->reset(p, file, true);
     m_canvas->fit();
     remember(file);
+    if (!notes.isEmpty())
+        QMessageBox::information(this, "Open Project", notes.join("\n\n"));
 }
 
 void MainWindow::remember(const QString& file)

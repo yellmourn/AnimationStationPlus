@@ -42,6 +42,7 @@ Name: "desktopicon"; Description: "Create a &desktop shortcut"
 [InstallDelete]
 ; Files of the version before that this one may no longer have
 Type: filesandordirs; Name: "{app}\ffmpeg"
+Type: filesandordirs; Name: "{app}\lips"
 
 [Files]
 Source: "agreement.txt"; Flags: dontcopy

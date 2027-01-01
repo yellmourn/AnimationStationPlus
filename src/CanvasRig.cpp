@@ -149,12 +149,13 @@ void Canvas::dragBend(const QPointF& at)
         const QPointF joint = Bending::joints(part.bend, now.pose[i])[up], a = in.map(m_from) - joint, b = q - joint;
         double turn = std::remainder((std::atan2(b.y(), b.x()) - std::atan2(a.y(), a.x())) * 180 / M_PI, 360);
         // More than half a turn goes on in the direction of the hand.
-        const double shown = m_doc->scene().parts[i].pose(f).bent(m_joint).x() - now.pose[i].bent(m_joint).x();
+        const double shown = m_doc->scene().parts[i].pose(f).bent(m_joint).x() - now.byHand(i).bent(m_joint).x();
         turn += 360 * std::round((shown - turn) / 360);
-        part.poseForEdit(f).bend = now.pose[i].bend;
-        part.poseForEdit(f).setBent(m_joint, {now.pose[i].bent(m_joint).x() + turn, 0});
+        const Asp::Pose hand = now.byHand(i);
+        part.poseForEdit(f).bend = hand.bend;
+        part.poseForEdit(f).setBent(m_joint, {hand.bent(m_joint).x() + turn, 0});
     } else {
-        part.poseForEdit(f).setBent(m_joint, q - part.bend.points[m_joint]);
+        part.poseForEdit(f).setBent(m_joint, q - part.bend.points[m_joint] - (now.pose[i].bent(m_joint) - now.byHand(i).bent(m_joint)));
     }
     poseChanged(next, i, f);
 }
@@ -221,8 +222,9 @@ void Canvas::dragPull(const QPointF& at)
     const bool pinned = now.pose[i].pin != Asp::Pose::Free;
     for (int c : Bending::reach(m_start.scenes[0], &now, i, m_hold, target, r)) {
         Asp::Pose& q = s.parts[c].poseForEdit(f);
-        q.angle = now.pose[c].angle;
-        q.bend = now.pose[c].bend;
+        const Asp::Pose hand = now.byHand(c); // (the swing of an arm that walks isn't made by hand)
+        q.angle = hand.angle;
+        q.bend = hand.bend;
     }
     if (pinned) // it stands on a new spot from here on
         s.parts[i].poseForEdit(f).pin = Asp::Pose::PinHere;

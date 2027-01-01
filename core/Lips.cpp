@@ -266,8 +266,10 @@ bool listen(const Clip& c, bool english, const QString& words, QList<Cue>* out, 
             }
         }
         QFile r(dir.filePath("mouth.tsv"));
-        if (p.exitStatus() != QProcess::NormalExit || p.exitCode() != 0 || !r.open(QIODevice::ReadOnly))
+        if (p.exitStatus() != QProcess::NormalExit || p.exitCode() != 0 || !r.open(QIODevice::ReadOnly)) {
+            qWarning("The listener ended with %d: %s", p.exitCode(), said.right(1500).constData());
             return fail("The voice could not be understood. Try \"Another language\".");
+        }
         *out = parse(r.readAll());
     }
     for (Cue& q : *out)
@@ -320,7 +322,8 @@ void write(Scene* s, int mouth, const Clip& c, const QList<Cue>& cues, const Rat
     }
     if (to < s->length && !goesOn)
         p.poseForEdit(to + 1).drawing = rest;
-    p.voice = c.id;
+    if (!p.voice.split(' ').contains(c.id))
+        p.voice = (p.voice + " " + c.id).trimmed();
     if (int t, k; s->findClip(c.id, &t, &k)) {
         s->sounds[t].clips[k].cues = cues;
         s->sounds[t].clips[k].span = c.frames(r);

@@ -14,6 +14,7 @@
 #include <QFile>
 #include <QPainter>
 #include <QProcess>
+#include <QSet>
 
 #include <cmath>
 
@@ -149,6 +150,41 @@ static void mouths(const QString& shots)
         CHECK(s.parts[mi].drawingIndex(15 + f) == before.parts[mi].drawingIndex(5 + f));
 }
 
+// Rhubarb itself with a real sentence ("My mother made five blue boats."): on Windows at GitHub, spoken by Windows.
+static void listener()
+{
+    const QString spoken = qEnvironmentVariable("ASP_VOICE");
+    if (Lips::listenerPath().isEmpty() || spoken.isEmpty()) {
+        std::printf("the listener or a voice is not here: not checked\n");
+        CHECK(qEnvironmentVariableIsEmpty("ASP_NEEDS_LIPS"));
+        return;
+    }
+    QString why;
+    const SoundPtr v = Sound::fromFile(spoken, &why);
+    CHECK(v != nullptr);
+    if (!v)
+        return;
+    Clip c;
+    c.sound = v;
+    for (int way = 0; way < 3; ++way) { // English, English with the words, any language
+        QList<Cue> out;
+        double most = 0;
+        const bool ok = Lips::listen(c, way < 2, way == 1 ? "My mother made five blue boats." : "", &out, &why, [&](double d) { most = std::max(most, d); return true; });
+        int closed = 0;
+        QSet<int> kinds;
+        QByteArray shapes;
+        for (const Cue& q : out) {
+            kinds.insert(q.shape);
+            closed += q.shape == Lips::Closed;
+            shapes += *Lips::kind(q.shape).letter;
+        }
+        std::printf("listener %d: %s %s\n", way, shapes.constData(), ok ? "" : qPrintable(why));
+        CHECK(ok && out.size() >= 8 && kinds.size() >= 4 && most > 0);
+        CHECK(closed >= 2); // (the M's and B's)
+        CHECK(way == 2 || kinds.contains(Lips::Lip)); // (the F and V of "five")
+    }
+}
+
 static void saved(const QString& dir)
 {
     QString why;
@@ -222,6 +258,7 @@ void sound(const QString& dir, const QString& shots)
 {
     mixing();
     mouths(shots);
+    listener();
     saved(dir);
     intoVideo(dir);
 }

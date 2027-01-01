@@ -470,8 +470,9 @@ void Canvas::dragTo(const QPointF& at, Qt::KeyboardModifiers mods)
         return;
     const QPointF from = in.map(m_from), to = in.map(at);
     Part& part = s.parts[i];
+    const Asp::Pose stands = s.stand(f).pose[i]; // with what helpers add to it
     if (m_drag == MovePivot) {
-        const QTransform back = part.pose(f).matrix(part.pivot).inverted(&ok);
+        const QTransform back = stands.matrix(part.pivot).inverted(&ok);
         if (!ok)
             return;
         QPointF q = back.map(to);
@@ -479,7 +480,7 @@ void Canvas::dragTo(const QPointF& at, Qt::KeyboardModifiers mods)
             const QRectF d = part.drawing(f)->rect();
             for (int h = 0; h < 9; ++h) {
                 const QPointF spot = h < 8 ? local(h) : d.center();
-                if (QLineF(outer.map(part.pose(f).matrix(part.pivot).map(spot)), at).length() < 12) {
+                if (QLineF(outer.map(stands.matrix(part.pivot).map(spot)), at).length() < 12) {
                     q = spot;
                     break;
                 }
@@ -498,7 +499,9 @@ void Canvas::dragTo(const QPointF& at, Qt::KeyboardModifiers mods)
         p.pos = old.pos + d;
         if (settings.snap) {
             const QPointF mid = s.parentTransform(i, f).inverted().map(QPointF(next.size.width() / 2.0, next.size.height() / 2.0));
-            const QPointF now = p.matrix(part.pivot).map(QRectF(part.drawing(f)->rect()).center());
+            Asp::Pose moved = stands;
+            moved.pos += d;
+            const QPointF now = moved.matrix(part.pivot).map(QRectF(part.drawing(f)->rect()).center());
             const double reach = 8 / m_zoom;
             if (std::abs(now.x() - mid.x()) < reach)
                 p.pos.rx() += mid.x() - now.x();
@@ -506,7 +509,7 @@ void Canvas::dragTo(const QPointF& at, Qt::KeyboardModifiers mods)
                 p.pos.ry() += mid.y() - now.y();
         }
     } else if (m_drag == Turn) {
-        const QPointF c = old.pos;
+        const QPointF c = stands.pos;
         double a = std::atan2(to.y() - c.y(), to.x() - c.x()) - std::atan2(from.y() - c.y(), from.x() - c.x());
         a = std::remainder(a * 180 / M_PI, 360);
         // Past half a turn it goes on in the direction of the hand, so a part can spin around more than once.
@@ -518,12 +521,12 @@ void Canvas::dragTo(const QPointF& at, Qt::KeyboardModifiers mods)
     } else if (m_drag == Resize) {
         // The opposite side stays where it is; with Alt the turning point does.
         const QPointF h = local(m_grab), a = mods & Qt::AltModifier ? part.pivot : local((m_grab + 4) % 8);
-        const QPointF fixed = old.matrix(part.pivot).map(a);
+        const QPointF fixed = stands.matrix(part.pivot).map(a);
         QTransform turn; // turned and slanted, but not resized
-        turn.rotate(old.angle);
-        turn.shear(std::tan(old.slant * M_PI / 180), 0);
+        turn.rotate(stands.angle);
+        turn.shear(std::tan(stands.slant * M_PI / 180), 0);
         const QTransform back = turn.inverted();
-        const QPointF start = old.matrix(part.pivot).map(h);
+        const QPointF start = stands.matrix(part.pivot).map(h);
         const QPointF was = back.map(start - fixed), now = back.map(start + (to - from) - fixed);
         const bool corner = m_grab % 2 == 0;
         double kx = std::abs(was.x()) > 1e-6 && (corner || m_grab == 3 || m_grab == 7) ? now.x() / was.x() : 1;
@@ -536,7 +539,10 @@ void Canvas::dragTo(const QPointF& at, Qt::KeyboardModifiers mods)
         };
         p.sx = sane(old.sx, kx);
         p.sy = sane(old.sy, ky);
-        p.pos += fixed - p.matrix(part.pivot).map(a);
+        Asp::Pose now2 = stands;
+        now2.sx = stands.sx * p.sx / old.sx;
+        now2.sy = stands.sy * p.sy / old.sy;
+        p.pos += fixed - now2.matrix(part.pivot).map(a);
     }
     poseChanged(next, i, f);
 }

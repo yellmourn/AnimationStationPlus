@@ -755,6 +755,61 @@ bool Scene::findClip(const QString& id, int* track, int* clip) const
     return false;
 }
 
+bool Scene::splitClip(const QString& id, int frame, const Rate& r)
+{
+    int t = 0, k = 0;
+    if (!findClip(id, &t, &k))
+        return false;
+    Clip& a = sounds[t].clips[k];
+    const double at = (frame - a.start) / r.fps(), all = a.lasts();
+    if (at <= 0 || at >= all)
+        return false;
+    Clip b = a;
+    b.id = newId();
+    b.start = frame;
+    b.skip = a.skip + at;
+    b.length = all - at;
+    b.fadeIn = 0;
+    b.span = std::max(0, a.span - (frame - a.start));
+    a.length = at;
+    a.fadeOut = 0;
+    a.span = std::min(a.span, frame - a.start);
+    for (Part& p : parts)
+        if (p.voice.split(' ').contains(id))
+            p.voice += " " + b.id;
+    sounds[t].clips.insert(k + 1, b);
+    return true;
+}
+
+void Scene::trimClip(int t, int k, int first, int last, const Rate& r)
+{
+    Clip& c = sounds[t].clips[k];
+    const double fps = r.fps(), end = c.sound->samples ? c.sound->seconds() : c.skip + c.lasts();
+    const int end0 = c.start + c.frames(r) - 1, zero = int(std::ceil(c.start - c.skip * fps - 1e-6)); // no earlier than the sound has something
+    if (first != c.start) {
+        first = std::clamp(first, std::max(1, zero), end0);
+        const double by = (first - c.start) / fps, all = c.lasts();
+        c.skip = std::max(0.0, c.skip + by);
+        c.length = std::max(1 / fps, all - by);
+        c.span = std::max(0, c.span - (first - c.start));
+        c.start = first;
+    }
+    if (last != end0) {
+        c.length = std::min((std::max(last, c.start) - c.start + 1) / fps, end - c.skip);
+        c.span = std::min(c.span, std::max(last, c.start) - c.start + 1);
+    }
+}
+
+void Scene::removeClip(const QString& id)
+{
+    int t = 0, k = 0;
+    if (!findClip(id, &t, &k))
+        return;
+    sounds[t].clips.removeAt(k);
+    if (sounds[t].clips.isEmpty())
+        sounds.removeAt(t);
+}
+
 void Scene::moveClip(int track, int clip, int start)
 {
     Clip& c = sounds[track].clips[clip];
@@ -763,7 +818,7 @@ void Scene::moveClip(int track, int clip, int start)
         return;
     c.start = start;
     for (Part& p : parts) {
-        if (p.voice != c.id || p.voice.isEmpty())
+        if (!p.voice.split(' ').contains(c.id))
             continue;
         // Its poses from there to the end of the clip (and the one that closes it) move along
         const int to = from + c.span;

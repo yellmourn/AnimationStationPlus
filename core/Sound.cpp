@@ -165,6 +165,26 @@ bool Clip::operator==(const Clip& o) const
 namespace Mixing {
 qint64 sampleAt(int frame, const Rate& r) { return qint64(frame - 1) * kSoundRate * r.den / r.num; }
 
+std::function<int(float*, int)> feed(const QList<SoundTrack>& tracks, const Rate& r, int from, int start, int stop, bool loop)
+{
+    const qint64 a = sampleAt(start, r), b = sampleAt(stop + 1, r);
+    return [=, at = sampleAt(from, r)](float* out, int count) mutable {
+        int done = 0;
+        while (done < count) {
+            if (at >= b) {
+                if (!loop || b <= a)
+                    break;
+                at = a + (at - b) % (b - a);
+            }
+            const int n = int(std::min<qint64>(count - done, b - at));
+            mix(tracks, r, at, n, out + done * 2);
+            at += n;
+            done += n;
+        }
+        return done;
+    };
+}
+
 bool audible(const QList<SoundTrack>& tracks)
 {
     for (const SoundTrack& t : tracks)

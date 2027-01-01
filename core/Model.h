@@ -102,7 +102,7 @@ struct Part {
     Bend bend;
     QString role;            // what it is in a character ("head", "thigh-l"...), see Character.h
     QList<int> mouth;        // a mouth: the drawing for each shape of Lips.h, -1 = none
-    QString voice;           // a mouth: the clip it speaks
+    QString voice;           // a mouth: the clips it speaks, with spaces in between
     QHash<QString, QList<DrawingPtr>> wardrobe; // its drawings in the outfits that aren't worn now
     QList<DrawingPtr> drawings;
     QList<Pose> poses;     // sorted, never empty
@@ -195,6 +195,7 @@ struct Stand {
     QList<QTransform> to;    // from a part's drawings to the picture (its bend comes before that)
 };
 
+struct Rate;
 struct Scene {
     QString id, name;
     int length = 24;
@@ -227,6 +228,9 @@ struct Scene {
     int findControl(const QString& root, Control::Kind k) const;
     bool findClip(const QString& id, int* track, int* clip) const;
     void moveClip(int track, int clip, int start); // a mouth that speaks it goes along
+    bool splitClip(const QString& id, int frame, const Rate& r); // two pieces, the second begins in this frame
+    void trimClip(int track, int clip, int first, int last, const Rate& r); // the frames it is heard in; the sound itself stays in its place
+    void removeClip(const QString& id);           // an empty row goes too
     void setLength(int frames);
 };
 

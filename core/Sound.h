@@ -78,6 +78,8 @@ namespace Mixing {
 qint64 sampleAt(int frame, const Rate& r);       // where a frame begins
 // Adds everything up: `count` samples from `first`, left and right. Too loud places are rounded off instead of cracking.
 void mix(const QList<SoundTrack>& tracks, const Rate& r, qint64 first, int count, float* out);
+// What the speaker asks for while playing: from frame `from` on, then round and round between start and stop (or to the end of stop).
+std::function<int(float* stereo, int count)> feed(const QList<SoundTrack>& tracks, const Rate& r, int from, int start, int stop, bool loop);
 bool audible(const QList<SoundTrack>& tracks);
 // The sound of the frames from..from+count-1 as plain samples in a file, for FFmpeg.
 bool write(const QList<SoundTrack>& tracks, const Rate& r, int from, int count, const QString& path, QString* error);

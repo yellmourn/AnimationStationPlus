@@ -11,6 +11,7 @@ permissions:
 
 env:
   QT_VERSION: '6.8.3'
+  RHUBARB_SHA256: 'unknown'
 
 jobs:
   build:
@@ -21,7 +22,7 @@ jobs:
 
       - name: Set version
         shell: pwsh
-        run: echo "APP_VERSION=0.4.${{ github.run_number }}" >> $env:GITHUB_ENV
+        run: echo "APP_VERSION=0.6.${{ github.run_number }}" >> $env:GITHUB_ENV
 
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
@@ -92,6 +93,21 @@ jobs:
           Copy-Item "$($bin.FullName)\ffmpeg.exe" "$out\ffmpeg"
           Get-ChildItem "$($bin.FullName)\*.dll" | Copy-Item -Destination "$out\ffmpeg"
           Get-ChildItem ffmpeg-dl -Recurse -File -Filter LICENSE* | Select-Object -First 1 | Copy-Item -Destination "$out\ffmpeg\LICENSE.txt"
+          # Rhubarb Lip Sync (MIT): listens to voices. One version, known by its checksum.
+          $u = "https://github.com/DanielSWolf/rhubarb-lip-sync/releases/download/v1.14.0/Rhubarb-Lip-Sync-1.14.0-Windows.zip"
+          for ($i = 1; $i -le 3; $i++) {
+            try { Invoke-WebRequest -Uri $u -OutFile lips.zip -UseBasicParsing; break }
+            catch { Write-Host "Rhubarb download failed: $_"; Start-Sleep -Seconds 5 }
+          }
+          if (-not (Test-Path lips.zip)) { Write-Host "::error::Rhubarb could not be downloaded. Run this again later."; exit 1 }
+          $sum = (Get-FileHash lips.zip -Algorithm SHA256).Hash.ToLower()
+          if ($sum -ne "$env:RHUBARB_SHA256") { Write-Host "::error::Rhubarb is not the file we know: $sum"; exit 1 }
+          Expand-Archive lips.zip -DestinationPath lips-dl -Force
+          $from = (Get-ChildItem lips-dl -Recurse -File -Filter rhubarb.exe | Select-Object -First 1).DirectoryName
+          New-Item -ItemType Directory -Force -Path "$out\lips" | Out-Null
+          Copy-Item "$from\rhubarb.exe" "$out\lips"
+          Copy-Item -Recurse "$from\res" "$out\lips"
+          Copy-Item "$from\LICENSE.md" "$out\lips\LICENSE.txt"
           Get-ChildItem $out -Recurse | Measure-Object Length -Sum | Out-Host
 
       - name: Automatic checks
@@ -101,6 +117,14 @@ jobs:
           $dir = Join-Path $env:RUNNER_TEMP "Zo$([char]0xEB) $([char]0x141) checks"
           Copy-Item -Recurse dist\AnimationStationPlus $dir
           Copy-Item build\aspcheck.exe $dir
+          # A sentence spoken by Windows, for the mouth shapes
+          Add-Type -AssemblyName System.Speech
+          $env:ASP_VOICE = Join-Path $env:RUNNER_TEMP "voice.wav"
+          $say = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $say.SetOutputToWaveFile($env:ASP_VOICE)
+          $say.Speak("My mother made five blue boats.")
+          $say.Dispose()
+          $env:ASP_NEEDS_LIPS = "1"
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
           $env:ASP_NEEDS_FFMPEG = "1"
           $env:QT_FORCE_STDERR_LOGGING = "1"

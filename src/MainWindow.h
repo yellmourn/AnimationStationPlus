@@ -19,6 +19,8 @@ class QLabel;
 class QCheckBox;
 class ColorPanel;
 class DrawingsPanel;
+class CharacterPanel;
+class SoundPanel;
 class QSlider;
 class QSpinBox;
 class QStackedWidget;
@@ -43,6 +45,10 @@ public:
     int importPictures(const QStringList& files); // how many came in
     int importLayers(const QString& file, bool ask = true); // a .psd file
     void importDrawings(const QStringList& files); // more drawings for the selected part
+    int importSounds(const QStringList& files);    // music, voices, effects: how many came in
+    void addSound(const Asp::SoundPtr& s, Asp::SoundTrack::Kind kind, int frame);
+    // Listens to a clip and moves the mouth. mouth "" = a new one of ours.
+    bool speak(const QString& clip, const QString& mouth, const QList<int>& shapes, bool english, const QString& words);
     void offerRecovery();
     bool saveTo(const QString& file);
     void autosaveNow();
@@ -74,6 +80,9 @@ private:
     void setBend(Asp::Bend::Kind kind);
     void refreshRig();
     void makeCharacterActions();
+    void makeSoundActions();
+    int newMouth(Asp::Scene* s) const; // where it is now in the list
+    void raise(const char* dock);
     void fillLayouts();
     void refreshIcons();
     void refreshState();  // titles, what can be used
@@ -83,6 +92,8 @@ private:
     void editScene(const QString& name, const std::function<bool(Asp::Project&)>& change, const QString& key = {});
     void setPlaying(bool on);
     void playTick();
+    void startSound();   // from the frame that shows
+    void hearFrame();
     void jumpPose(int direction);
     bool maybeSave();
     bool save();
@@ -112,6 +123,8 @@ private:
     QLabel* m_rangeText = nullptr;
     ColorPanel* m_color = nullptr;
     DrawingsPanel* m_drawings = nullptr;
+    CharacterPanel* m_character = nullptr;
+    SoundPanel* m_sound = nullptr;
     QMenu *m_attach = nullptr;
     QWidget *m_bendNone = nullptr, *m_bendSome = nullptr;
     QLabel* m_bendText = nullptr;
@@ -130,6 +143,10 @@ private:
     QTimer m_play;
     QElapsedTimer m_clock;
     int m_playFrom = 1;
+    Asp::SoundOut m_out;
+    bool m_sounding = false; // the picture follows the speaker, not the clock
+    QTimer m_again;          // a sound was changed while playing
+    QList<Asp::SoundTrack> m_playing;
 
     QString m_recoveryRoot;
     std::unique_ptr<Asp::Recovery> m_recovery;
