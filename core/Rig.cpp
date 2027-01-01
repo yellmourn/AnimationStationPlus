@@ -361,6 +361,8 @@ void connect(Scene* s, int picture, const QList<int>& chosen, int frame)
     const Drawing& seenNow = *s->parts[picture].drawings.value(st.pose[picture].drawing, s->parts[picture].drawings.first());
     for (int k = 0; k < b.points.size(); ++k) {
         wide.append(figure && b.parents[k] >= 0 && !b.drivers[k].isEmpty() ? measuredOne(seenNow, {b.points[b.parents[k]], b.points[k]}, w) : w);
+        if (const int up = b.parents[k]; figure && up > 0 && !b.parents.contains(k)) // (a hand whose bone lies half outside of it isn't thinner than the arm)
+            wide[k] = std::max(wide[k], wide[up] * 0.8);
         widest = std::max(widest, wide.last());
     }
     for (int k = 0; k < b.points.size(); ++k) {

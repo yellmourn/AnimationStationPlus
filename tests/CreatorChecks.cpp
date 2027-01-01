@@ -290,7 +290,13 @@ void creator(const QString& dir, const QString& shots)
                 tail = real.to[i].map(Character::farEnd(flat.scenes[0].parts[i]));
         const int at = f.canvas()->weightPoint();
         CHECK(!tail.isNull() && Bending::shares(q.bend, now.to[pic].inverted().map(tail), ways.get()).value(at) < 0.02);
-        CHECK(Bending::shares(q.bend, now.to[pic].inverted().map(joint("hand-r", false)), ways.get()).value(at) > 0.9);
+        const auto wrist = Bending::shares(q.bend, now.to[pic].inverted().map(joint("hand-r", false)), ways.get());
+        double arm = wrist.value(at); // right at the joint the forearm and the hand share it
+        for (int k = 0; k < q.bend.parents.size(); ++k)
+            arm += q.bend.parents[k] == at ? wrist.value(k) : 0;
+        if (arm <= 0.9)
+            printf("the wrist goes %.2f with the hand, %.2f with the arm\n", wrist.value(at), arm);
+        CHECK(arm > 0.9);
     }
     const auto wide = z->parts[pic].bend.around[f.canvas()->weightPoint()];
     const QPointF h = f.canvas()->weightMark(3), foot = f.canvas()->boneLine(z->indexOf(fore)).p2();
