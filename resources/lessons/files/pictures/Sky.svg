@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600">
+<g id="Sky"><rect width="800" height="600" fill="#a9dcf0"/><circle cx="660" cy="110" r="48" fill="#ffd977"/>
+<path d="M120 140c-34 0-40-38-8-44 6-34 56-38 68-8 34-8 48 30 20 44 4 8-80 8-80 8zM430 90c-22 0-26-26-6-30 6-22 38-24 46-4 22-4 30 20 14 30z" fill="#ffffff"/>
+<path d="M0 440q190-100 400-10t400-30v200H0z" fill="#8fcf95"/><path d="M0 510q220-70 440-10t360-20v120H0z" fill="#6bb57c"/></g></svg>

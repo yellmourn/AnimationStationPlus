@@ -2,6 +2,7 @@
 
 #include "Canvas.h"
 #include "Document.h"
+#include "LessonCoach.h"
 #include "Recovery.h"
 
 #include <QElapsedTimer>
@@ -60,6 +61,12 @@ public:
     void autosaveNow();
     void waitForAutosave();
 
+    void showLessons();                   // MainWindowLessons.cpp
+    bool startLesson(const QString& id);  // false = the person wants to keep what is open
+    LessonCoach* coach() const { return m_coach; }
+    QRect spotRect(const QString& spot) const; // where a step of a lesson points at, on the screen; empty = not there now
+    void happened(const QString& what);   // something a lesson can wait for that leaves no undo step: "event:saved"
+
 protected:
     void closeEvent(QCloseEvent* e) override;
     void showEvent(QShowEvent* e) override;
@@ -110,6 +117,9 @@ private:
     void fillHome();
     void lockForHome();
     void exportFile();
+    QDockWidget* panel(const QString& id) const;
+    LessonCoach::Host lessonHost();
+    void lessonFiles(const QString& set); // file windows open in the practice files until the lesson ends
 
     Document* m_doc;
     Canvas* m_canvas = nullptr;
@@ -167,4 +177,10 @@ private:
     QTimer m_autosave;
     QThread* m_saver = nullptr;
     int m_storedState = -1;
+
+    LessonCoach* m_coach = nullptr;
+    QWidget* m_toolColumn = nullptr;
+    QHash<QString, int> m_happened;
+    QHash<QString, QVariant> m_lessonDirs;
+    QString m_lessonFolder, m_beforeLesson;
 };

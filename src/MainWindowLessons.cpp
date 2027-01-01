@@ -1,0 +1,301 @@
+// Help > Lessons: what the lessons can see of the window and point at.
+#include "MainWindow.h"
+
+#include "Lessons.h"
+#include "LessonCoach.h"
+#include "LessonsDialog.h"
+#include "ProjectFile.h"
+#include "Timeline.h"
+
+#include <QAbstractButton>
+#include <QActionGroup>
+#include <QDockWidget>
+#include <QFileInfo>
+#include <QLabel>
+#include <QMenu>
+#include <QMenuBar>
+#include <QMessageBox>
+#include <QPointer>
+#include <QScrollArea>
+#include <QSettings>
+#include <QToolButton>
+
+using namespace Asp;
+
+namespace {
+QRect onScreen(const QWidget* w) { return w && w->isVisible() && !w->visibleRegion().isEmpty() ? QRect(w->mapToGlobal(QPoint()), w->size()) : QRect(); }
+
+QString plain(QString t)
+{
+    t.replace("&&", QChar(1)).remove('&').replace(QChar(1), '&');
+    return t.remove("…");
+}
+
+// The menus a command sits in, outermost first
+QList<QMenu*> menusOf(QAction* a, const QMenuBar* bar)
+{
+    QList<QMenu*> out;
+    for (int depth = 0; a && depth < 5; ++depth) {
+        QMenu* in = nullptr;
+        for (QObject* o : a->associatedObjects()) {
+            if (o == bar)
+                return out;
+            auto* m = qobject_cast<QMenu*>(o);
+            if (m && !in && m->menuAction()->associatedObjects().size() > 0) // (not the ones that only open with the right button)
+                in = m;
+        }
+        if (!in)
+            return {};
+        out.prepend(in);
+        a = in->menuAction();
+    }
+    return {};
+}
+
+QToolButton* buttonOf(QWidget* in, QAction* a)
+{
+    for (QToolButton* b : in->findChildren<QToolButton*>())
+        if (a && b->defaultAction() == a && !onScreen(b).isEmpty())
+            return b;
+    for (QToolButton* b : in->findChildren<QToolButton*>()) // in a panel that is behind another one
+        if (a && b->defaultAction() == a && b->isVisibleTo(b->parentWidget()))
+            return b;
+    return nullptr;
+}
+
+QWidget* controlIn(QWidget* panel, const QString& words)
+{
+    if (!panel)
+        return nullptr;
+    for (bool seen : {true, false})
+        for (bool whole : {true, false})
+            for (QWidget* w : panel->findChildren<QWidget*>()) {
+                if (seen ? !w->isVisible() : !w->isVisibleTo(panel))
+                    continue;
+                QStringList names{w->accessibleName()};
+                if (auto* b = qobject_cast<QAbstractButton*>(w))
+                    names << plain(b->text()) << plain(b->toolTip());
+                for (const QString& n : std::as_const(names))
+                    if (!n.isEmpty() && (whole ? n == words : n.startsWith(words)))
+                        return w;
+            }
+    return nullptr;
+}
+} // namespace
+
+void MainWindow::happened(const QString& what) { ++m_happened[what]; }
+
+void MainWindow::showLessons()
+{
+    m_actions.value("play")->setChecked(false);
+    LessonsDialog d(this);
+    if (d.exec() == QDialog::Accepted && d.chosen())
+        startLesson(d.chosen()->id);
+}
+
+QDockWidget* MainWindow::panel(const QString& id) const
+{
+    for (QDockWidget* d : m_docks)
+        if (d->objectName() == id)
+            return d;
+    return nullptr;
+}
+
+QRect MainWindow::spotRect(const QString& spot) const
+{
+    const QString kind = spot.section(':', 0, 0), what = spot.section(':', 1);
+    const Scene& s = m_doc->scene();
+    auto part = [&] {
+        for (int i = 0; i < s.parts.size(); ++i)
+            if (s.parts[i].name == what)
+                return i;
+        return -1;
+    };
+    auto menu = [&]() -> QRect {
+        const auto menus = menusOf(command(what), menuBar());
+        if (menus.isEmpty())
+            return {};
+        const QRect r = menuBar()->actionGeometry(menus.first()->menuAction());
+        return {menuBar()->mapToGlobal(r.topLeft()), r.size()};
+    };
+    if (kind == "canvas")
+        return onScreen(m_canvas);
+    if (kind == "tools")
+        return onScreen(m_toolColumn);
+    if (kind == "timeline" || (kind == "panel" && what == "timeline"))
+        return onScreen(m_timeline);
+    if (kind == "panel")
+        return panel(what) ? onScreen(panel(what)->widget()) : QRect();
+    if (kind == "menu")
+        return menu();
+    if (kind == "tool" || kind == "command") {
+        const QToolButton* b = buttonOf(kind == "tool" ? m_toolColumn : const_cast<MainWindow*>(this), command(what));
+        return b ? onScreen(b) : menu();
+    }
+    if (kind == "control") {
+        const QString in = what.section('/', 0, 0);
+        return onScreen(controlIn(in == "top" ? findChild<QWidget*>("main-bar") : panel(in), what.section('/', 1)));
+    }
+    if (kind == "part") {
+        const int i = part();
+        if (i < 0 || !s.parts[i].visible(m_doc->frame()) || onScreen(m_canvas).isEmpty())
+            return {};
+        const Stand stand = s.stand(m_doc->frame());
+        const QRectF r = (stand.to[i] * m_canvas->view()).mapRect(QRectF(s.parts[i].drawing(m_doc->frame())->rect()));
+        const QRect seen = r.toAlignedRect() & m_canvas->rect();
+        return seen.isEmpty() ? QRect() : QRect(m_canvas->mapToGlobal(seen.topLeft()), seen.size());
+    }
+    if (kind == "row" || kind == "frame") {
+        QPoint at;
+        QSize size(m_timeline->frameWidth(), 26);
+        if (kind == "frame") {
+            at = m_timeline->framePoint(-1, what.toInt());
+            at = {at.x() - size.width() / 2, 0};
+        } else {
+            at = part() >= 0 ? m_timeline->framePoint(part(), 1) : QPoint();
+            for (int t = 0; at.isNull() && t < s.sounds.size(); ++t)
+                if (s.sounds[t].name == what)
+                    at = m_timeline->soundPoint(t, 1);
+            if (at.isNull())
+                return {};
+            at = {2, at.y() - 12};
+            size = {m_timeline->width() - 24, 25};
+        }
+        const QRect seen = QRect(at, size) & m_timeline->rect();
+        return onScreen(m_timeline).isEmpty() || seen.isEmpty() ? QRect() : QRect(m_timeline->mapToGlobal(seen.topLeft()), seen.size());
+    }
+    return {};
+}
+
+LessonCoach::Host MainWindow::lessonHost()
+{
+    LessonCoach::Host h;
+    h.state = [this] {
+        LessonCoach::State s;
+        s.change = m_doc->stateId();
+        s.step = m_doc->undoName();
+        s.redo = !m_doc->redoName().isEmpty();
+        s.range = m_doc->rangeFrom() > 0;
+        s.playing = m_play.isActive();
+        s.frame = m_doc->frame();
+        s.tool = m_tools->checkedAction() ? m_tools->checkedAction()->objectName() : QString();
+        s.part = m_doc->part() ? m_doc->part()->name : QString();
+        s.clip = m_doc->clip();
+        s.zoom = m_canvas->zoom();
+        s.pan = m_canvas->view().map(QPointF());
+        s.color = m_canvas->settings.color;
+        s.happened = m_happened;
+        return s;
+    };
+    h.rect = [this](const QString& spot) { return spotRect(spot); };
+    h.open = [this](const QString& spot) {
+        const QString kind = spot.section(':', 0, 0), what = spot.section(':', 1);
+        QDockWidget* d = nullptr;
+        QWidget* to = nullptr;
+        if (kind == "panel" || kind == "control") {
+            d = panel(what.section('/', 0, 0));
+            to = kind == "control" ? controlIn(d, what.section('/', 1)) : nullptr;
+        } else if (kind == "timeline" || kind == "row" || kind == "frame") {
+            d = panel("timeline");
+        } else if (kind == "command") {
+            to = buttonOf(this, command(what));
+            for (QDockWidget* k : m_docks)
+                if (to && k->isAncestorOf(to))
+                    d = k;
+        }
+        if (!d)
+            return;
+        d->show();
+        d->raise();
+        if (auto* area = qobject_cast<QScrollArea*>(d->widget()); area && to)
+            QTimer::singleShot(0, to, [area, to] { area->ensureWidgetVisible(to, 20, 20); });
+    };
+    h.show = [this](const QString& spot) {
+        const QString what = spot.section(':', 1);
+        if (spot.startsWith("tool:"))
+            return command(what) ? command(what)->trigger() : void();
+        const auto menus = menusOf(command(what), menuBar());
+        if (menus.isEmpty())
+            return;
+        menuBar()->setActiveAction(menus.first()->menuAction());
+        for (int i = 0; i < menus.size(); ++i) { // one level after the other, once the one before is open
+            const QPointer<QMenu> m = menus[i];
+            const QPointer<QAction> next = i + 1 < menus.size() ? menus[i + 1]->menuAction() : command(what);
+            QTimer::singleShot(60 + i * 260, this, [m, next] {
+                if (m && m->isVisible() && next)
+                    m->setActiveAction(next);
+            });
+        }
+    };
+    h.word = [this](const QString& kind, const QString& what) -> QString {
+        QAction* a = command(what);
+        if (!a) {
+            qWarning("a lesson names the command \"%s\", which doesn't exist", qPrintable(what));
+            return what;
+        }
+        const QString key = a->shortcut().toString(QKeySequence::NativeText);
+        if (kind == "keys")
+            return key;
+        if (kind == "tool")
+            return plain(a->text()).section(':', 0, 0) + " (" + key + ")";
+        QStringList names;
+        for (const QMenu* m : menusOf(a, menuBar()))
+            names << plain(m->title());
+        return (names << (what == "undo" || what == "redo" ? plain(a->text()).section(' ', 0, 0) : plain(a->text()))).join(" > ");
+    };
+    h.back = [this] { return QFileInfo::exists(m_beforeLesson) && m_beforeLesson != m_doc->file() ? QFileInfo(m_beforeLesson).completeBaseName() : QString(); };
+    return h;
+}
+
+void MainWindow::lessonFiles(const QString& set)
+{
+    QSettings s;
+    for (auto it = m_lessonDirs.cbegin(); it != m_lessonDirs.cend(); ++it) // back to where the person was
+        if (s.value(it.key()).toString() == m_lessonFolder)
+            it.value().isValid() ? s.setValue(it.key(), it.value()) : s.remove(it.key());
+    m_lessonDirs.clear();
+    m_lessonFolder.clear();
+    if (set.isEmpty())
+        return;
+    m_lessonFolder = Lessons::folder(set);
+    if (m_lessonFolder.isEmpty()) {
+        QMessageBox::information(this, "Lessons", "The practice files could not be written. You can still do this lesson with files of your own.");
+        return;
+    }
+    for (const char* key : {"paths/pictures", "paths/sounds"}) {
+        m_lessonDirs.insert(key, s.value(key));
+        s.setValue(key, m_lessonFolder);
+    }
+}
+
+bool MainWindow::startLesson(const QString& id)
+{
+    const Lesson* l = Lessons::find(id);
+    if (!l || !maybeSave())
+        return false;
+    if (m_coach)
+        m_coach->stop();
+    if (!m_doc->file().isEmpty())
+        m_beforeLesson = m_doc->file();
+    waitForAutosave();
+    m_recovery->clear();
+    Project p = Lessons::practice(l->scene);
+    p.name = l->title;
+    m_doc->reset(p, {}, true);
+    m_canvas->fit();
+    m_actions.value("tool-pose")->trigger();
+    m_actions.value("family")->setChecked(false);
+    m_actions.value("loop")->setChecked(true);
+    lessonFiles(l->files);
+    if (!m_coach) {
+        m_coach = new LessonCoach(this, lessonHost());
+        connect(m_coach, &LessonCoach::anotherWanted, this, &MainWindow::showLessons);
+        connect(m_coach, &LessonCoach::backWanted, this, [this] {
+            if (maybeSave())
+                open(m_beforeLesson);
+        });
+        connect(m_coach, &LessonCoach::stopped, this, [this] { lessonFiles({}); });
+    }
+    m_coach->start(*l);
+    return true;
+}

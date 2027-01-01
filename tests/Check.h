@@ -16,3 +16,4 @@ void home(const QString& dir, const QString& shots); // HomeChecks.cpp
 void sound(const QString& dir, const QString& shots);
 void character(const QString& dir, const QString& shots);
 void cartoon(const QString& dir, const QString& shots); // CartoonChecks.cpp
+void lessons(const QString& shots); // LessonChecks.cpp

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="600" viewBox="0 0 640 600">
+<g id="Penguin" stroke="#2a2f3a" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><path d="M196 556q0-34 44-34t44 34zM300 556q0-34 44-34t44 34z" fill="#f2b441"/>
+<path d="M164 300c-46 40-62 90-58 140 30 0 62-30 76-60z" fill="#3f4f7a"/>
+<path d="M292 60c96 0 124 76 128 180 4 110 20 296-128 296S160 350 164 240C168 136 196 60 292 60z" fill="#3f4f7a"/>
+<path d="M292 250c70 0 92 70 92 140 0 80-30 124-92 124s-92-44-92-124c0-70 22-140 92-140z" fill="#ffffff"/>
+<ellipse cx="292" cy="170" rx="84" ry="66" fill="#ffffff"/><circle cx="258" cy="160" r="12" fill="#2a2f3a" stroke="none"/><circle cx="326" cy="160" r="12" fill="#2a2f3a" stroke="none"/><path d="M268 190h48l-24 28z" fill="#f2b441"/>
+<path d="M404 272c60-14 130-20 190-10 24 6 22 40 0 46-60 14-120 24-180 36-22 0-34-60-10-72z" fill="#4d6193"/></g></svg>
