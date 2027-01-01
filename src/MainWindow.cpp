@@ -10,6 +10,7 @@
 #include "Starter.h"
 #include "Theme.h"
 #include "Timeline.h"
+#include "TopBar.h"
 
 #include <QActionGroup>
 #include <QCheckBox>
@@ -153,6 +154,7 @@ MainWindow::MainWindow(const QString& recoveryRoot) : m_doc(new Document(this)),
         }
         m_canvas->settings.detail = s.value("brush/detail", 2).toInt();
     }
+    m_top = new TopBar(this);
     makeActions();
     makeToolBar();
     makePanels();
@@ -2407,6 +2409,13 @@ void MainWindow::offerRecovery()
             break;
         }
     }
+}
+
+QMenuBar* MainWindow::menuBar() const { return m_top->menus(); }
+
+bool MainWindow::nativeEvent(const QByteArray& type, void* message, qintptr* result)
+{
+    return (m_top && m_top->nativeEvent(type, message, result)) || QMainWindow::nativeEvent(type, message, result);
 }
 
 void MainWindow::showEvent(QShowEvent* e)

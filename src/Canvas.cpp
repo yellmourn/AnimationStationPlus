@@ -33,6 +33,11 @@ Canvas::Canvas(Document* doc, QWidget* parent) : QWidget(parent), m_doc(doc)
         refresh();
     });
     connect(doc, &Document::frameChanged, this, &Canvas::refresh);
+    connect(Theme::notifier(), &Theme::Notifier::changed, this, [this] { // (the gray around the page is part of the kept pictures)
+        m_played.clear();
+        m_below = m_above = QPixmap();
+        refresh();
+    });
     connect(doc, &Document::selectionChanged, this, [this] {
         m_joint = -1;
         refresh();

@@ -13,6 +13,9 @@
 - `src/`: `Document` (apply/preview, undo, frame, selection, chosen frames), `Canvas` (posing; drawing and cutting in `CanvasDraw.cpp`, bending
   and pulling in `CanvasRig.cpp`), `Panels` (Color, Drawings), `Timeline` (also the list of parts), `MainWindow` (all commands in
   `makeActions`, ids in `m_actions`), `Dialogs`, `Splash`, `Theme` (colors, icons as SVG paths).
+- Top of the window: `TopBar` = icon, menus, project name and window buttons on one line; on Windows the real frame stays and only its title bar goes
+  (`TopBar::nativeEvent`). Use `MainWindow::menuBar()`, never `QMainWindow::menuBar()`: that one would throw the bar away. Off Windows: `ASP_SLIM_BAR=1`.
+  Light mode = light grays without pure white (Jason's wish); dark mode stays as it is. Colors only from `Theme::c()`. Checks: `ASP_ONLY=frame`.
 - A frame without a pose uses the last pose before it. A part's position is where its turning point is, in the drawing space of its parent.
   `Drawing::at` = where the picture lies in the space of its part, so a drawing can grow without anything moving. `Part::anchor` = the spot of the
   parent a part hangs on (it goes along when the parent bends).

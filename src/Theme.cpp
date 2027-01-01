@@ -21,8 +21,9 @@ bool g_dark = true;
 
 const Colors kDark{"#252627", "#313234", "#2a2b2c", "#1c1d1e", "#dcdddf", "#9da0a4", "#1f2021", "#2fb7c2", "#23545a",
                    "#4a4b4d", "#6d7075", "#292a2b", "#3b3d3f", "#f4f5f6", "#17181a", "#04252a"};
-const Colors kLight{"#d3d5d8", "#f1f2f3", "#dfe1e4", "#bdc1c5", "#212427", "#5c6166", "#ffffff", "#0b8f9a", "#bfe5e8",
-                    "#b5b8bb", "#b9bfc5", "#dcdee1", "#d2d5d8", "#1d2023", "#ffffff", "#ffffff"};
+// Light grey all over, and no pure white: fields are only a little lighter than the panels.
+const Colors kLight{"#c3c6ca", "#d9dbde", "#cbced2", "#a4a8ad", "#1f2225", "#4b5056", "#e6e8ea", "#07747e", "#a8d2d6",
+                    "#a5a8ac", "#a0a7ae", "#c9ccd0", "#bcc0c4", "#1d2023", "#e6e8ea", "#ffffff"};
 
 const QHash<QString, QString>& paths()
 {
@@ -91,7 +92,7 @@ QString sheet(const Colors& k)
 {
     QString s = R"(
 QToolTip { background: @field; color: @text; border: 1px solid @grid; padding: 4px; }
-QMainWindow, QMenuBar { background: @header; }
+QMainWindow, QMenuBar, #topBar { background: @header; }
 QMenuBar { color: @text; padding: 2px 4px; }
 QMenuBar::item { padding: 4px 9px; background: transparent; }
 QMenuBar::item:selected { background: @accentSoft; }
@@ -174,7 +175,7 @@ void set(bool on)
     p.setColor(QPalette::Base, k.field);
     p.setColor(QPalette::AlternateBase, k.panel);
     p.setColor(QPalette::Text, k.text);
-    p.setColor(QPalette::Button, k.panel);
+    p.setColor(QPalette::Button, g_dark ? k.panel : k.header); // (scroll bars are drawn a good deal lighter than this)
     p.setColor(QPalette::ButtonText, k.text);
     p.setColor(QPalette::Highlight, k.accent);
     p.setColor(QPalette::HighlightedText, k.onAccent);

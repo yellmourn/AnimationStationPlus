@@ -16,6 +16,7 @@ class QComboBox;
 class QDockWidget;
 class QDoubleSpinBox;
 class QLabel;
+class QMenuBar;
 class QCheckBox;
 class ColorPanel;
 class DrawingsPanel;
@@ -27,6 +28,7 @@ class QStackedWidget;
 class QThread;
 class QToolButton;
 class Timeline;
+class TopBar;
 
 class MainWindow : public QMainWindow
 {
@@ -38,6 +40,8 @@ public:
     Document* document() const { return m_doc; }
     Canvas* canvas() const { return m_canvas; }
     Timeline* timeline() const { return m_timeline; }
+    QMenuBar* menuBar() const; // the one in our own top bar (QMainWindow's would throw that bar away)
+    TopBar* topBar() const { return m_top; }
     QAction* command(const QString& id) const { return m_actions.value(id); }
     QStringList commands() const { return m_actions.keys(); }
 
@@ -57,6 +61,7 @@ public:
 protected:
     void closeEvent(QCloseEvent* e) override;
     void showEvent(QShowEvent* e) override;
+    bool nativeEvent(const QByteArray& type, void* message, qintptr* result) override;
 
 private:
     QAction* add(const QString& id, const QString& text, const QString& icon, const QList<QKeySequence>& keys, const std::function<void()>& run);
@@ -103,6 +108,7 @@ private:
     void exportFile();
 
     Document* m_doc;
+    TopBar* m_top = nullptr;
     Canvas* m_canvas = nullptr;
     Timeline* m_timeline = nullptr;
     QHash<QString, QAction*> m_actions;
