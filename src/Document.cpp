@@ -18,6 +18,7 @@ void Document::reset(const Project& p, const QString& file, bool isSaved)
     m_frame = 1;
     m_from = m_to = 0;
     solo.clear();
+    m_clip.clear();
     m_now = p;
     m_selected = p.scenes[0].parts.isEmpty() ? QString() : p.scenes[0].parts[0].id;
     emit changed();
@@ -139,10 +140,25 @@ void Document::setRange(int from, int to)
     emit rangeChanged();
 }
 
+const Clip* Document::sound() const
+{
+    int t = 0, c = 0;
+    return !m_clip.isEmpty() && scene().findClip(m_clip, &t, &c) ? &scene().sounds[t].clips[c] : nullptr;
+}
+
+void Document::selectClip(const QString& id)
+{
+    if (id == m_clip)
+        return;
+    m_clip = id;
+    emit selectionChanged();
+}
+
 void Document::select(const QString& id)
 {
-    if (id == m_selected)
+    if (id == m_selected && m_clip.isEmpty())
         return;
+    m_clip.clear();
     m_selected = id;
     emit selectionChanged();
 }

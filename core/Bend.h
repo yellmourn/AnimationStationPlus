@@ -43,6 +43,8 @@ struct Reach {
 // `hold` = the point of the part (at rest) that goes to `target` in the picture. Changes angles and bends in `s`.
 // Returns the parts that changed.
 QList<int> reach(const Scene& scene, Stand* s, int part, const QPointF& hold, const QPointF& target, const Reach& r);
+// Shoulder a, elbow b, hand e: where the elbow goes when the hand goes to t. other = to the other side.
+QPointF elbow(const QPointF& a, const QPointF& b, const QPointF& e, const QPointF& t, bool other);
 QPointF grip(const Part& p); // what a pin holds: the last joint of its bones, or its turning point
 
 } // namespace Asp::Bending

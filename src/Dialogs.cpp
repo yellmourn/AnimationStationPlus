@@ -28,6 +28,7 @@
 #include <QSpinBox>
 #include <QTabWidget>
 #include <QTextBrowser>
+#include <QTemporaryDir>
 #include <QThread>
 #include <QTimer>
 #include <QValidator>
@@ -335,7 +336,7 @@ ExportDialog::ExportDialog(const Project& p, QWidget* parent) : QDialog(parent),
     });
     m_edgeColor = s.background;
     // What the project was made for comes first: up to 15 frames a second counts as a GIF.
-    (p.rate.fps() <= 15 ? m_gif : m_mp4)->setChecked(true);
+    (p.rate.fps() <= 15 && !Mixing::audible(s.sounds) ? m_gif : m_mp4)->setChecked(true);
     if (!m_size->count())
         emit m_gif->toggled(m_gif->isChecked());
 }
@@ -377,6 +378,8 @@ void ExportDialog::refresh()
         t += " Browsers slow down GIFs above 50 frames per second, so only some of the frames are saved. The length stays the same.";
     if (!gif)
         t += " A video can't have a see-through background.";
+    if (Mixing::audible(m_p.scenes[0].sounds))
+        t += gif ? " <b>A GIF has no sound.</b> Choose Video to keep it." : " With sound.";
     m_note->setText(t);
 }
 
@@ -408,7 +411,14 @@ bool runExport(const Project& project, const ExportDialog::Choice& c, const QStr
         return img;
     };
     QThread* work = QThread::create([&] {
-        ok = c.video ? Video::writeMp4(file, c.count, project.rate, c.size, c.quality, frame, &error)
+        QTemporaryDir dir; // (the sound of the whole piece, as FFmpeg wants it)
+        QString sound;
+        if (c.video && Mixing::audible(scene.sounds)) {
+            sound = dir.filePath("sound.raw");
+            if (!dir.isValid() || !Mixing::write(scene.sounds, project.rate, c.from, c.count, sound, &error))
+                return;
+        }
+        ok = c.video ? Video::writeMp4(file, c.count, project.rate, c.size, c.quality, frame, &error, sound)
                      : Gif::write(file, c.count, project.rate, c.gif, frame, &error);
     });
     QTimer tick;

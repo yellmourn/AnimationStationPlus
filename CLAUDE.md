@@ -20,12 +20,22 @@
   else. `Part::pose(f)` returns a value; change poses through `poseForEdit`, and through `Part::changeRange` when frames are chosen.
 - A reference into `scene.parts` goes stale when the scene was copied in between (lists are shared until changed).
 - The pages of the tool options stand in the order of `Canvas::Tool`.
-- Format 2 (stages 2 to 4); format 1 is still read.
+- Format 3 (stages 5 and 6); 1 and 2 are still read. Sounds lie as files in the project's "sounds" folder, recovery shares them.
+- Sound: `Sound` (16-bit stereo 48 kHz; `Mixing` = what is heard, also for the video), `SoundDevice.cpp` (`SoundOut`, `SoundIn` = winmm; silent elsewhere). While
+  playing, the picture follows `SoundOut::heard()`. `Lips` = mouth shapes: Rhubarb (own process, `lips/` next to the program, CI fetches it by checksum
+  `RHUBARB_SHA256` and adds `installer/utf8.manifest`, or it fails in folders with letters outside English) or our own simple listener when it isn't there or fails. `Part::mouth` = which drawing is which shape, `Part::voice` = the clips it speaks.
+- Character: boards (`Control`: looks at places, keys in time; a turn or a face) and helpers (walk, blink, breathe, swing) are added up in `Scene::stand` on top of the
+  hand-made poses. `Stand::byHand` = without them: canvas drags and the Pose panel work on that, so helpers never end up in a pose. Same result every time (no
+  random numbers without a seed). Roles (`CharacterMake.cpp`) = which part is a leg, an eye...; guessed from names. `Movement` = ready and own movements, become
+  poses. `Starter` = our own practice character and mouths.
+- Timeline rows: value >= kSound = a sound, >= kBoard = a board, else a part. Sounds stand on top.
+- `CharacterPanel` and `SoundPanel` set their own height (`event()`): the scroll area is late when rows appear. New buttons there need short texts (width check).
 - Don't use QKeySequence::Undo (on Windows it holds Alt+Backspace too). Never name a member slots or signals.
 - The window must fit a 1366 x 768 screen (checked): panels go through `scrolled()`.
 - Saved panel arrangements: raise `kLayoutVersion` in MainWindow.cpp when panels change.
 - Checks: `cmake -S . -B build -G Ninja && cmake --build build && QT_QPA_PLATFORM=offscreen build/aspcheck [folder for pictures]`. A new command or
   feature gets a check there. `ASP_AUTOSAVE_SECONDS` = shorter autosave. One part alone: `ASP_ONLY=studio` (names in `main`), timings: `ASP_ONLY=speed`, a small screen: `ASP_SMALL=0.4`.
+  `ASP_ONLY=cartoon` = the new windows plus a small cartoon as MP4; `ASP_VOICE=<wav>` = a real sentence for it and for the listener check.
 - Every push to main publishes a release: one pull request for what belongs in one release, and rewrite `installer/whats-new.md` for it.
 - Something new by others needs an entry in resources/licenses/others.html.
 - Installer: `installer/AnimationStationPlus.iss`; raise `AgreementVersion` when the agreement's meaning changes. Silent installs need `/IAGREE`.

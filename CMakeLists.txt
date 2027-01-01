@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 project(AnimationStationPlus LANGUAGES CXX)
 
-set(APP_VERSION "0.4.0" CACHE STRING "Version shown in the program")
+set(APP_VERSION "0.6.0" CACHE STRING "Version shown in the program")
 option(ASP_CHECKS "Build the automatic checks" ON)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -22,6 +22,9 @@ file(GLOB CORE CONFIGURE_DEPENDS core/*.cpp core/*.h)
 add_library(aspcore STATIC ${CORE})
 target_include_directories(aspcore PUBLIC core)
 target_link_libraries(aspcore PUBLIC Qt6::Core Qt6::Gui)
+if(WIN32)
+  target_link_libraries(aspcore PUBLIC winmm)
+endif()
 
 # The program, without its main(), so the checks can use it as well.
 file(GLOB APP CONFIGURE_DEPENDS src/*.cpp src/*.h)
@@ -42,6 +45,7 @@ if(WIN32)
 endif()
 
 if(ASP_CHECKS)
-  add_executable(aspcheck tests/aspcheck.cpp resources/resources.qrc)
+  file(GLOB CHECKS CONFIGURE_DEPENDS tests/*.cpp tests/*.h)
+  add_executable(aspcheck ${CHECKS} resources/resources.qrc)
   target_link_libraries(aspcheck PRIVATE aspapp)
 endif()

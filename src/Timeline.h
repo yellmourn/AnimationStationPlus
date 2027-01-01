@@ -4,6 +4,8 @@
 
 #include <QWidget>
 
+#include <functional>
+
 class QLineEdit;
 class QScrollBar;
 
@@ -24,6 +26,8 @@ public:
     QSize minimumSizeHint() const override { return {500, 110}; }
     // For the checks: where things are.
     QPoint framePoint(int part, int frame) const;
+    QPoint soundPoint(int track, int frame) const;
+    QPoint boardPoint(int control, int frame) const;
     QPoint switchPoint(int part, int which) const; // 0 show, 1 only this, 2 lock, 3 faint copies, 4 color, 5 open
 
 signals:
@@ -32,6 +36,8 @@ signals:
     void menuWanted(const QPoint& globalPos, bool onFrames);
     void filesDropped(const QStringList& files);
     void say(const QString& text);
+    void soundWanted(); // the panel with its settings
+    void boardWanted();
 
 protected:
     void paintEvent(QPaintEvent*) override;
@@ -50,9 +56,16 @@ protected:
 private:
     struct Row {
         int part;
-        int value; // -1 = the part itself, 0 position, 1 size, 2 angle
+        int value; // -1 = the part itself, 0 position, 1 size, 2 angle, from kBoard on: a board of it; from kSound on (part -1): sounds
     };
-    enum Drag { None, Scrub, Before, After, Length, MovePose, First, Last, Reorder, Range };
+    enum Drag { None, Scrub, Before, After, Length, MovePose, First, Last, Reorder, Range, MoveClip, ClipFirst, ClipLast, MoveKey };
+    static constexpr int kBoard = 10, kSound = 1000;
+    const Asp::Control* board(int row) const; // null = another kind of row
+    int track(int row) const;                 // -1 = another kind of row
+    int clipAt(int track, int x) const;       // -1 = none
+    void paintSound(QPainter& p, int row, int y);
+    void paintBoard(QPainter& p, int row, int y);
+    void renameRow(int y, const QString& name, const std::function<void(const QString&)>& done);
     void rebuild();
     void updateScroll();
     int rowAt(int y) const;
@@ -74,6 +87,6 @@ private:
     bool m_moved = false;
     QPoint m_from;
     int m_fromFrame = 0, m_dropAt = -1, m_dropOn = -1;
-    QString m_part;
+    QString m_part; // or the clip or board that is dragged
     Asp::Project m_start;
 };

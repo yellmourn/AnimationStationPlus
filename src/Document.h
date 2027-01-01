@@ -37,6 +37,10 @@ public:
     void setFrame(int f);
     int selected() const { return scene().indexOf(m_selected); } // -1 = nothing
     void select(const QString& partId);
+    // A piece of sound clicked in the timeline ("" = none). The part stays selected.
+    QString clip() const { return m_clip; }
+    const Asp::Clip* sound() const;
+    void selectClip(const QString& id);
     const Asp::Part* part() const { return selected() < 0 ? nullptr : &scene().parts[selected()]; }
 
     // Several frames chosen in the timeline (0 = none). What is done to the part then happens in all of them.
@@ -67,5 +71,5 @@ private:
     QList<Step> m_steps;
     int m_at = 0, m_savedId = 0, m_nextId = 1, m_frame = 1, m_from = 0, m_to = 0;
     bool m_previewing = false;
-    QString m_file, m_selected;
+    QString m_file, m_selected, m_clip;
 };

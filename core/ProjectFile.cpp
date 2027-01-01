@@ -52,6 +52,168 @@ int which(const char* const (&names)[N], const QString& s)
             return i;
     return 0;
 }
+const char* const kTracks[] = {"music", "voice", "effect"};
+const char* const kHelpers[] = {"blink", "breathe", "swing", "walk"};
+const char* const kStyles[] = {"normal", "sneak", "march", "tired", "run"};
+
+QJsonArray numbers(const QList<int>& l)
+{
+    QJsonArray a;
+    for (int i : l)
+        a.append(i);
+    return a;
+}
+
+QJsonObject toJson(const Change& c)
+{
+    QJsonObject o{{"pos", xy(c.pos)}, {"angle", c.angle}, {"scale", xy(QPointF(c.sx, c.sy))}, {"slant", c.slant}, {"opacity", c.opacity}, {"order", c.order}};
+    if (c.drawing >= 0) {
+        o["from"] = c.from;
+        o["drawing"] = c.drawing;
+    }
+    if (!c.bend.isEmpty())
+        o["bend"] = points(c.bend);
+    return o;
+}
+Change change(const QJsonObject& o)
+{
+    Change c;
+    c.pos = xy(o["pos"]);
+    c.angle = o["angle"].toDouble();
+    c.sx = xy(o["scale"]).x();
+    c.sy = xy(o["scale"]).y();
+    c.slant = o["slant"].toDouble();
+    c.opacity = o["opacity"].toDouble(1);
+    c.order = o["order"].toInt();
+    c.from = o["from"].toInt(-1);
+    c.drawing = o["drawing"].toInt(-1);
+    c.bend = points(o["bend"]);
+    return c;
+}
+
+void writeExtras(const Scene& s, QJsonObject* root)
+{
+    QJsonArray sounds, controls, helpers;
+    for (const SoundTrack& t : s.sounds) {
+        QJsonArray clips;
+        for (const Clip& c : t.clips) {
+            QJsonArray cues;
+            for (const Cue& q : c.cues)
+                cues.append(QJsonArray{q.at, q.shape});
+            clips.append(QJsonObject{{"id", c.id}, {"sound", c.sound->id}, {"name", c.sound->name}, {"ending", c.sound->suffix}, {"start", c.start}, {"skip", c.skip},
+                                     {"length", c.length}, {"volume", c.volume}, {"fadeIn", c.fadeIn}, {"fadeOut", c.fadeOut}, {"mouth", cues}, {"span", c.span}});
+        }
+        sounds.append(QJsonObject{{"id", t.id}, {"name", t.name}, {"kind", kTracks[t.kind]}, {"muted", t.muted}, {"clips", clips}});
+    }
+    for (const Control& c : s.controls) {
+        QJsonArray looks, keys;
+        for (const Look& l : c.looks) {
+            QJsonObject parts;
+            for (auto it = l.parts.begin(); it != l.parts.end(); ++it)
+                parts[it.key()] = toJson(it.value());
+            looks.append(QJsonObject{{"name", l.name}, {"at", xy(l.at)}, {"parts", parts}});
+        }
+        for (const Control::Key& k : c.keys)
+            keys.append(QJsonObject{{"frame", k.frame}, {"at", xy(k.at)}, {"move", kMoves[k.move]}});
+        controls.append(QJsonObject{{"id", c.id}, {"part", c.root}, {"kind", c.kind == Control::Turn ? "turn" : "face"}, {"on", c.on}, {"looks", looks}, {"keys", keys}});
+    }
+    for (const Helper& h : s.helpers)
+        helpers.append(QJsonObject{{"id", h.id}, {"part", h.root}, {"kind", kHelpers[h.kind]}, {"on", h.on}, {"first", h.first}, {"last", h.last}, {"every", h.every},
+                                   {"amount", h.amount}, {"half", h.half}, {"closed", h.closed}, {"lasts", h.lasts}, {"style", kStyles[h.style]}, {"step", h.step}, {"arms", h.arms},
+                                   {"right", h.toRight}, {"arrive", h.arrive}, {"inPlace", h.inPlace}, {"mirror", h.mirror}});
+    for (auto [name, list] : {std::pair{"sounds", &sounds}, {"controls", &controls}, {"helpers", &helpers}})
+        if (!list->isEmpty())
+            (*root)[name] = *list;
+    if (!s.outfits.isEmpty()) {
+        (*root)["outfits"] = QJsonArray::fromStringList(s.outfits);
+        (*root)["outfit"] = s.outfit;
+    }
+}
+
+void readExtras(const QJsonObject& root, Scene* s, const QString& folder, QStringList* notes)
+{
+    QHash<QString, SoundPtr> known;
+    for (const QJsonValue& v : root["sounds"].toArray()) {
+        const QJsonObject o = v.toObject();
+        SoundTrack t{o["id"].toString(), o["name"].toString(), SoundTrack::Kind(which(kTracks, o["kind"].toString())), o["muted"].toBool(), {}};
+        for (const QJsonValue& w : o["clips"].toArray()) {
+            const QJsonObject q = w.toObject();
+            Clip c;
+            c.id = q["id"].toString();
+            c.start = std::max(1, q["start"].toInt(1));
+            c.skip = std::max(0.0, q["skip"].toDouble());
+            c.length = std::max(0.0, q["length"].toDouble());
+            c.volume = std::clamp(q["volume"].toDouble(1), 0.0, 4.0);
+            c.fadeIn = std::max(0.0, q["fadeIn"].toDouble());
+            c.fadeOut = std::max(0.0, q["fadeOut"].toDouble());
+            c.span = q["span"].toInt();
+            for (const QJsonValue& m : q["mouth"].toArray())
+                c.cues.append({m.toArray().at(0).toDouble(), m.toArray().at(1).toInt()});
+            const QString id = QFileInfo(q["sound"].toString()).fileName(), name = q["name"].toString(), ending = QFileInfo("x." + q["ending"].toString()).suffix();
+            SoundPtr& p = known[id];
+            if (!p) {
+                QString why;
+                const QString file = folder + "/" + id + "." + ending;
+                p = QFileInfo::exists(file) ? Sound::fromFile(file, &why, id, name) : nullptr;
+                if (!p) { // the rest of the project opens all the same
+                    p = Sound::missing(id, name, ending);
+                    if (notes)
+                        notes->append(QString("The sound \"%1\" is missing from the project's folder or can't be read, so it stays silent.").arg(name));
+                }
+            }
+            c.sound = p;
+            t.clips.append(c);
+        }
+        std::stable_sort(t.clips.begin(), t.clips.end(), [](const Clip& a, const Clip& b) { return a.start < b.start; });
+        s->sounds.append(t);
+    }
+    for (const QJsonValue& v : root["controls"].toArray()) {
+        const QJsonObject o = v.toObject();
+        Control c;
+        c.id = o["id"].toString();
+        c.root = o["part"].toString();
+        c.kind = o["kind"] == "turn" ? Control::Turn : Control::Face;
+        c.on = o["on"].toBool(true);
+        for (const QJsonValue& w : o["looks"].toArray()) {
+            Look l{w.toObject()["name"].toString(), xy(w.toObject()["at"]), {}};
+            const QJsonObject parts = w.toObject()["parts"].toObject();
+            for (auto it = parts.begin(); it != parts.end(); ++it)
+                l.parts.insert(it.key(), change(it.value().toObject()));
+            c.looks.append(l);
+        }
+        for (const QJsonValue& w : o["keys"].toArray())
+            c.keys.append({std::max(1, w.toObject()["frame"].toInt(1)), xy(w.toObject()["at"]), Pose::Move(which(kMoves, w.toObject()["move"].toString()))});
+        std::stable_sort(c.keys.begin(), c.keys.end(), [](const Control::Key& a, const Control::Key& b) { return a.frame < b.frame; });
+        s->controls.append(c);
+    }
+    for (const QJsonValue& v : root["helpers"].toArray()) {
+        const QJsonObject o = v.toObject();
+        Helper h;
+        h.id = o["id"].toString();
+        h.root = o["part"].toString();
+        h.kind = Helper::Kind(which(kHelpers, o["kind"].toString()));
+        h.on = o["on"].toBool(true);
+        h.first = std::max(1, o["first"].toInt(1));
+        h.last = std::max(0, o["last"].toInt());
+        h.every = std::clamp(o["every"].toDouble(48), 1.0, 100000.0);
+        h.amount = std::clamp(o["amount"].toDouble(1), 0.0, 10.0);
+        h.half = o["half"].toInt(-1);
+        h.closed = o["closed"].toInt(-1);
+        h.lasts = std::clamp(o["lasts"].toInt(4), 1, 1000);
+        h.style = Helper::Style(which(kStyles, o["style"].toString()));
+        h.step = std::clamp(o["step"].toDouble(120), 0.0, 1e5);
+        h.arms = std::clamp(o["arms"].toDouble(25), 0.0, 180.0);
+        h.toRight = o["right"].toBool(true);
+        h.arrive = o["arrive"].toBool(true);
+        h.inPlace = o["inPlace"].toBool();
+        h.mirror = o["mirror"].toBool();
+        s->helpers.append(h);
+    }
+    for (const QJsonValue& v : root["outfits"].toArray())
+        s->outfits.append(v.toString());
+    s->outfit = root["outfit"].toString();
+}
+
 const char* kTooNew = "This project was made with a newer version of AnimationStationPlus. Please update the program to open it.";
 } // namespace
 
@@ -61,14 +223,19 @@ QByteArray sceneToBytes(const Scene& s)
     QHash<QString, bool> written;
     QJsonArray parts;
     for (const Part& p : s.parts) {
-        QJsonArray drawings, poses;
-        for (const DrawingPtr& d : p.drawings) {
-            drawings.append(QJsonObject{{"id", d->id}, {"name", d->name}, {"at", QJsonArray{d->at.x(), d->at.y()}}});
-            if (!written.value(d->id)) {
-                written[d->id] = true;
-                files.append({"drawings/" + d->id + ".png", d->png()});
+        QJsonArray poses;
+        auto list = [&](const QList<DrawingPtr>& l) {
+            QJsonArray a;
+            for (const DrawingPtr& d : l) {
+                a.append(QJsonObject{{"id", d->id}, {"name", d->name}, {"at", QJsonArray{d->at.x(), d->at.y()}}});
+                if (!written.value(d->id)) {
+                    written[d->id] = true;
+                    files.append({"drawings/" + d->id + ".png", d->png()});
+                }
             }
-        }
+            return a;
+        };
+        const QJsonArray drawings = list(p.drawings);
         for (const Pose& q : p.poses) {
             QJsonObject o{{"frame", q.frame}, {"pos", xy(q.pos)}, {"angle", q.angle}, {"scale", xy(QPointF(q.sx, q.sy))},
                           {"slant", q.slant}, {"opacity", q.opacity}, {"drawing", q.drawing}};
@@ -89,6 +256,18 @@ QByteArray sceneToBytes(const Scene& s)
             part["anchor"] = xy(p.anchor);
         if (!p.pivotSet)
             part["pivotSet"] = false;
+        if (!p.role.isEmpty())
+            part["role"] = p.role;
+        if (!p.mouth.isEmpty())
+            part["mouth"] = numbers(p.mouth);
+        if (!p.voice.isEmpty())
+            part["voice"] = p.voice;
+        if (!p.wardrobe.isEmpty()) {
+            QJsonObject w;
+            for (auto it = p.wardrobe.begin(); it != p.wardrobe.end(); ++it)
+                w[it.key()] = list(it.value());
+            part["wardrobe"] = w;
+        }
         if (p.loopTo)
             part["loop"] = QJsonObject{{"from", p.loopFrom}, {"to", p.loopTo}, {"all", p.loopAll}};
         if (p.bend.kind != Bend::None) {
@@ -100,13 +279,14 @@ QByteArray sceneToBytes(const Scene& s)
         }
         parts.append(part);
     }
-    const QJsonObject root{{"format", kFormat}, {"id", s.id}, {"name", s.name}, {"length", s.length}, {"loopStart", s.loopStart},
+    QJsonObject root{{"format", kFormat}, {"id", s.id}, {"name", s.name}, {"length", s.length}, {"loopStart", s.loopStart},
                            {"loopStop", s.loopStop}, {"background", s.background.name()}, {"parts", parts}};
+    writeExtras(s, &root);
     files.prepend({"scene.json", QJsonDocument(root).toJson()});
     return Zip::pack(files);
 }
 
-bool sceneFromBytes(const QByteArray& data, Scene* s, QString* error)
+bool sceneFromBytes(const QByteArray& data, Scene* s, QString* error, const QString& soundFolder, QStringList* notes)
 {
     Zip::Entries files;
     if (!Zip::unpack(data, &files, error))
@@ -140,15 +320,28 @@ bool sceneFromBytes(const QByteArray& data, Scene* s, QString* error)
         p.onion = o["onion"].toBool(true);
         p.first = std::max(1, o["first"].toInt(1));
         p.last = std::max(0, o["last"].toInt());
-        for (const QJsonValue& dv : o["drawings"].toArray()) {
-            const QString id = dv.toObject()["id"].toString();
-            DrawingPtr& d = drawings[id];
-            if (!d)
-                d = Drawing::fromPng(dv.toObject()["name"].toString(), by.value("drawings/" + id + ".png"), id, xy(dv.toObject()["at"]).toPoint());
-            if (!d)
-                return fail(error, QString("The picture of \"%1\" can't be read.").arg(p.name));
-            p.drawings.append(d);
-        }
+        auto list = [&](const QJsonArray& a, QList<DrawingPtr>* l) {
+            for (const QJsonValue& dv : a) {
+                const QString id = dv.toObject()["id"].toString();
+                DrawingPtr& d = drawings[id];
+                if (!d)
+                    d = Drawing::fromPng(dv.toObject()["name"].toString(), by.value("drawings/" + id + ".png"), id, xy(dv.toObject()["at"]).toPoint());
+                if (!d)
+                    return false;
+                l->append(d);
+            }
+            return true;
+        };
+        bool whole = list(o["drawings"].toArray(), &p.drawings);
+        const QJsonObject wardrobe = o["wardrobe"].toObject();
+        for (auto it = wardrobe.begin(); it != wardrobe.end(); ++it)
+            whole = whole && list(it.value().toArray(), &p.wardrobe[it.key()]);
+        if (!whole)
+            return fail(error, QString("The picture of \"%1\" can't be read.").arg(p.name));
+        p.role = o["role"].toString();
+        p.voice = o["voice"].toString();
+        for (const QJsonValue& m : o["mouth"].toArray())
+            p.mouth.append(m.toInt(-1) < p.drawings.size() ? m.toInt(-1) : -1);
         p.anchor = xy(o["anchor"]);
         p.pivotSet = o["pivotSet"].toBool(true);
         const QJsonObject loop = o["loop"].toObject();
@@ -195,15 +388,25 @@ bool sceneFromBytes(const QByteArray& data, Scene* s, QString* error)
             p.poses.append(Pose{});
         s->parts.append(p);
     }
+    readExtras(root, s, soundFolder, notes);
     return true;
 }
 
-bool save(const Project& p, const QString& file, QString* error)
+bool save(const Project& p, const QString& file, QString* error, const QString& sounds)
 {
     const QDir dir = QFileInfo(file).absoluteDir();
     if (!dir.exists() || !dir.mkpath("scenes"))
         return fail(error, "The project's folder can't be written.");
     QJsonArray scenes;
+    for (const Scene& s : p.scenes)
+        for (const SoundTrack& t : s.sounds)
+            for (const Clip& c : t.clips) { // (a sound never changes: once it is there, it is right)
+                const QString to = dir.filePath(sounds + "/" + c.sound->id + "." + c.sound->suffix);
+                if (c.sound->file.isEmpty() || QFileInfo(to).size() == c.sound->file.size())
+                    continue;
+                if (!dir.mkpath(sounds) || !SafeFile::write(to, c.sound->file, error))
+                    return false;
+            }
     for (const Scene& s : p.scenes) {
         // Scenes first: the list never names one that isn't there yet.
         const QByteArray bytes = sceneToBytes(s);
@@ -218,11 +421,11 @@ bool save(const Project& p, const QString& file, QString* error)
         colors.append(c.name());
     const QJsonObject production{{"name", p.name}, {"width", p.size.width()}, {"height", p.size.height()},
                                  {"rate", QJsonArray{p.rate.num, p.rate.den}}, {"scenes", scenes}, {"colors", colors}};
-    const QJsonObject root{{"program", "AnimationStationPlus"}, {"format", kFormat}, {"productions", QJsonArray{production}}, {"library", QJsonArray{}}};
+    const QJsonObject root{{"program", "AnimationStationPlus"}, {"format", kFormat}, {"sounds", sounds}, {"productions", QJsonArray{production}}, {"library", QJsonArray{}}};
     return SafeFile::write(file, QJsonDocument(root).toJson(), error);
 }
 
-bool load(const QString& file, Project* out, QString* error)
+bool load(const QString& file, Project* out, QString* error, QStringList* notes)
 {
     QFile f(file);
     if (!f.open(QIODevice::ReadOnly))
@@ -244,6 +447,7 @@ bool load(const QString& file, Project* out, QString* error)
         if (const QColor c(v.toString()); c.isValid())
             p.colors.append(c);
     const QDir dir = QFileInfo(file).absoluteDir();
+    const QString sounds = dir.filePath(root["sounds"].toString() == "../sounds" ? "../sounds" : "sounds"); // (nowhere else)
     for (const QJsonValue& v : o["scenes"].toArray()) {
         const QString id = v.toObject()["id"].toString(), name = v.toObject()["name"].toString();
         QFile sf(dir.filePath("scenes/" + QFileInfo(id).fileName() + ".aspscene"));
@@ -251,7 +455,7 @@ bool load(const QString& file, Project* out, QString* error)
             return fail(error, QString("The file of \"%1\" is missing from the project's folder. When you copy a project, take its whole folder along.").arg(name));
         Scene s;
         QString why;
-        if (!sceneFromBytes(sf.readAll(), &s, &why))
+        if (!sceneFromBytes(sf.readAll(), &s, &why, sounds, notes))
             return fail(error, name + ": " + why);
         s.id = id;
         p.scenes.append(s);

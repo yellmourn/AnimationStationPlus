@@ -5,6 +5,7 @@
 
 #include <QByteArray>
 #include <QColor>
+#include <QHash>
 #include <QImage>
 #include <QList>
 #include <QMutex>
@@ -12,6 +13,8 @@
 #include <QSize>
 #include <QString>
 #include <QTransform>
+
+#include "Sound.h"
 
 #include <memory>
 
@@ -80,6 +83,7 @@ struct Pose {
     // Takes over place, angle, size and slant from a matrix, with `pivot` as the turning point.
     void setMatrix(const QTransform& t, const QPointF& pivot);
     bool sameLook(const Pose& o) const;
+    bool mirrored() const { return (sx < 0) != (sy < 0); }
     QTransform matrix(const QPointF& pivot) const;
 };
 
@@ -96,6 +100,10 @@ struct Part {
     int loopFrom = 0, loopTo = 0; // these frames repeat to the end by themselves; loopTo 0 = no
     bool loopAll = false;    // the movement repeats too, not only the drawings
     Bend bend;
+    QString role;            // what it is in a character ("head", "thigh-l"...), see Character.h
+    QList<int> mouth;        // a mouth: the drawing for each shape of Lips.h, -1 = none
+    QString voice;           // a mouth: the clips it speaks, with spaces in between
+    QHash<QString, QList<DrawingPtr>> wardrobe; // its drawings in the outfits that aren't worn now
     QList<DrawingPtr> drawings;
     QList<Pose> poses;     // sorted, never empty
 
@@ -127,25 +135,84 @@ struct Part {
     void movePivot(const QPointF& to);
 };
 
+// What one saved view or expression does to a part, as a change of how it stands.
+struct Change {
+    QPointF pos;
+    double angle = 0, sx = 1, sy = 1, slant = 0, opacity = 1;
+    int order = 0;
+    int from = -1, drawing = -1; // shows `drawing` where the part would show `from`
+    QList<QPointF> bend;
+    bool any() const;
+    static Change between(const Pose& before, const Pose& now);
+    void put(Pose* p, double much) const; // much: 0 = not at all, 1 = all of it
+};
+struct Look {
+    QString name;
+    QPointF at;                      // its spot on the board, -1 to 1 each way
+    QHash<QString, Change> parts;    // by part id
+};
+// A board with a point to drag: between views (left, right, up, down) or between faces (happy, sad...). In the middle nothing
+// changes. Later the webcam can move the same point.
+struct Control {
+    enum Kind { Turn, Face };
+    struct Key {
+        int frame = 1;
+        QPointF at;
+        Pose::Move move = Pose::EaseBoth;
+    };
+    QString id, root;                // root = the part it belongs to, with everything attached
+    Kind kind = Face;
+    bool on = true;
+    QList<Look> looks;
+    QList<Key> keys;                 // sorted
+    QPointF at(int frame) const;
+    QList<double> weights(const QPointF& at) const; // of every look
+    Key& keyForEdit(int frame);
+};
+// Something a character does by itself. Comes on top of the poses made by hand; can be turned into ordinary ones.
+struct Helper {
+    enum Kind { Blink, Breathe, Swing, Walk };
+    enum Style { Normal, Sneak, March, Tired, Run };
+    QString id, root;                // root: blink and swing = the part itself, breathe and walk = the body
+    Kind kind = Blink;
+    bool on = true;
+    int first = 1, last = 0;         // frames; last 0 = to the end
+    double every = 48;               // frames: between blinks, for one breath, for one swing, for one step
+    double amount = 1;               // how much
+    int half = -1, closed = -1;      // blink: drawings; -1 = the eye gets squeezed
+    int lasts = 4;                   // blink: frames
+    Style style = Normal;            // walk
+    double step = 120, arms = 25;    // walk: length of a step in the picture, how far the arms swing
+    bool toRight = true, arrive = true, inPlace = false, mirror = false; // arrive: ends where the character stands
+};
+
 // How everything stands in one frame.
 struct Stand {
     QList<Pose> pose;
+    QList<Pose> added;       // what the helpers put on top (only angle and bend are kept); empty = nothing
+    Pose byHand(int part) const; // angle and bend without that
     QList<QTransform> outer; // from the space a part's position is counted in to the picture
     QList<QTransform> to;    // from a part's drawings to the picture (its bend comes before that)
 };
 
+struct Rate;
 struct Scene {
     QString id, name;
     int length = 24;
     int loopStart = 1, loopStop = 24;
     QColor background = Qt::white;
     QList<Part> parts;     // front to back, as the timeline shows them
+    QList<SoundTrack> sounds;
+    QList<Control> controls;
+    QList<Helper> helpers;
+    QStringList outfits;   // names; the first is how the character was made
+    QString outfit;        // worn now
 
     int indexOf(const QString& partId) const;
     int parentOf(int part) const { return parts[part].parent.isEmpty() ? -1 : indexOf(parts[part].parent); }
     QList<int> family(int part) const;            // it and everything attached to it
     bool canAttach(int part, int to) const;       // no circles
-    Stand stand(int frame, bool pins = true) const;
+    Stand stand(int frame, bool pins = true, bool helpers = true) const;
     void place(Stand* s) const;                   // works out the matrices again after a pose in it was changed
     QTransform transform(int part, int frame) const { return stand(frame).to[part]; }
     QTransform parentTransform(int part, int frame) const { return stand(frame).outer[part]; }
@@ -157,10 +224,17 @@ struct Scene {
     void insertFrames(int at, int count);         // more of frame `at`
     void removeFrames(int at, int count);
     double opacity(int part, int frame) const;
+    void removeDrawing(int part, int index);      // and what points to it
+    int findControl(const QString& root, Control::Kind k) const;
+    bool findClip(const QString& id, int* track, int* clip) const;
+    void moveClip(int track, int clip, int start); // a mouth that speaks it goes along
+    bool splitClip(const QString& id, int frame, const Rate& r); // two pieces, the second begins in this frame
+    void trimClip(int track, int clip, int first, int last, const Rate& r); // the frames it is heard in; the sound itself stays in its place
+    void removeClip(const QString& id);           // an empty row goes too
     void setLength(int frames);
 };
 
-struct Rate {
+struct Rate { // frames per second
     int num = 12, den = 1;
     double fps() const { return double(num) / den; }
     QString text() const;
