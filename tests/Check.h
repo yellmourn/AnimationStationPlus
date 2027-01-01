@@ -13,5 +13,6 @@ void drag(QWidget* w, QPointF from, QPointF to, Qt::KeyboardModifiers m = {});
 
 // SoundChecks.cpp, CharacterChecks.cpp
 void sound(const QString& dir, const QString& shots);
+void skeleton(const QString& dir, const QString& shots);
 void character(const QString& dir, const QString& shots);
 void cartoon(const QString& dir, const QString& shots); // CartoonChecks.cpp

@@ -45,6 +45,11 @@ struct Reach {
 QList<int> reach(const Scene& scene, Stand* s, int part, const QPointF& hold, const QPointF& target, const Reach& r);
 // Shoulder a, elbow b, hand e: where the elbow goes when the hand goes to t. other = to the other side.
 QPointF elbow(const QPointF& a, const QPointF& b, const QPointF& e, const QPointF& t, bool other);
-QPointF grip(const Part& p); // what a pin holds: the last joint of its bones, or its turning point
+// Which bone holds a spot of a picture, and how much: a share for every point of the bend, together 1. [0] = what stays with the part itself.
+QList<double> shares(const Bend& b, const QPointF& at);
+double median(QList<double> v);
+bool isHand(const Scene& s, int part);          // pulled by its joint while it keeps its angle, such as a hand or a foot
+QList<int> givesWay(const Scene& s, int part);  // the parts above it that turn when it is pulled, the nearest first
+QPointF grip(const Scene& s, int part); // what a pin holds: the last joint of its bones, or its turning point, or the end of a bone
 
 } // namespace Asp::Bending

@@ -2,6 +2,7 @@
 
 #include "Bend.h"
 #include "Character.h"
+#include "Rig.h"
 
 #include <QBuffer>
 #include <QHash>
@@ -401,6 +402,16 @@ int Part::usedTo(int frame, int length) const
     return i + 1 < poses.size() ? poses[i + 1].frame - 1 : length;
 }
 
+double Part::allowed(double angle) const
+{
+    if (!limited)
+        return angle;
+    // Seen from the middle of what is allowed: past the end it stops at the nearer one
+    const double mid = restAngle() + (least + most) / 2, half = std::max(0.0, (most - least) / 2), d = angle - mid;
+    const double turns = 360 * std::round(d / 360);
+    return mid + turns + std::clamp(d - turns, -half, half);
+}
+
 const Drawing* Part::drawing(int frame) const
 {
     const int d = drawingIndex(frame);
@@ -442,6 +453,15 @@ void Scene::place(Stand* s) const
     QHash<QString, int> index;
     for (int i = 0; i < n; ++i)
         index.insert(parts[i].id, i);
+    for (int i = 0; i < n; ++i) { // pictures that hang on several bones
+        const Bend& b = parts[i].bend;
+        if (!b.skin())
+            continue;
+        s->pose[i].bend.fill({}, b.points.size());
+        for (int k = 1; k < b.drivers.size(); ++k)
+            if (const int d = b.drivers[k].isEmpty() || b.drivers[k] == parts[i].parent ? -1 : index.value(b.drivers[k], -1); d >= 0)
+                s->pose[i].bend[k] = {std::remainder(s->pose[d].angle - b.zero.value(k), 360.0), 0};
+    }
     QList<int> state(n, 0); // 0 not yet, 1 waits for what it is attached to (twice = a circle in a damaged file), 2 done
     for (int start = 0; start < n; ++start) {
         QList<int> way{start};
@@ -465,6 +485,19 @@ void Scene::place(Stand* s) const
     }
 }
 
+void Scene::limit(Stand* s) const
+{
+    bool any = false;
+    for (int i = 0; i < parts.size(); ++i)
+        if (parts[i].limited) {
+            const double a = parts[i].allowed(s->pose[i].angle);
+            any = any || a != s->pose[i].angle;
+            s->pose[i].angle = a;
+        }
+    if (any)
+        place(s);
+}
+
 Stand Scene::stand(int frame, bool pins, bool helping) const
 {
     Stand s;
@@ -472,10 +505,13 @@ Stand Scene::stand(int frame, bool pins, bool helping) const
     for (const Part& p : parts)
         s.pose.append(p.pose(frame));
     place(&s);
+    limit(&s);
     const bool helped = helping && Character::busy(*this);
     const QList<Pose> hand = s.pose;
-    if (helped)
+    if (helped) {
         Character::help(*this, frame, &s);
+        limit(&s);
+    }
     if (!pins) {
         if (helped)
             Character::note(hand, &s);
@@ -493,7 +529,7 @@ Stand Scene::stand(int frame, bool pins, bool helping) const
         if (from >= p.lookFrame(frame))
             continue;
         const Stand then = stand(from, false, helping);
-        const QPointF hold = Bending::grip(p);
+        const QPointF hold = Bending::grip(*this, i);
         Bending::Reach r;
         r.keep = then.to[i];
         Bending::reach(*this, &s, i, hold, then.to[i].map(Bending::map(p.bend, then.pose[i], hold)), r);
@@ -502,6 +538,7 @@ Stand Scene::stand(int frame, bool pins, bool helping) const
         // (what the pins did counts as done by hand: a limb that is pulled starts from there)
         QList<Pose> pinned = s.pose;
         Character::swing(*this, frame, &s);
+        limit(&s);
         s.added.clear();
         for (int i = 0; i < parts.size(); ++i) {
             Pose a;
@@ -542,6 +579,13 @@ void Scene::attach(int part, int to, int frame, bool everywhere)
         return;
     const Scene was = *this;
     Part& p = parts[part];
+    if (p.bend.skin()) { // it hung on several bones
+        p.bend = {};
+        for (Pose& q : p.poses)
+            q.bend.clear();
+    }
+    if (to < 0 || parts[to].kind != Part::Bone)
+        p.fixed = false;
     p.parent = to < 0 ? QString() : parts[to].id;
     p.anchor = {};
     if (to >= 0) {
@@ -595,6 +639,7 @@ void Scene::attach(int part, int to, int frame, bool everywhere)
 void Scene::removePart(int part)
 {
     const QString id = parts[part].id;
+    Rig::letGo(this, part);
     for (int i = 0; i < parts.size(); ++i)
         if (parts[i].parent == id)
             attach(i, parentOf(part), 1, true);
