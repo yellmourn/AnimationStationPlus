@@ -1413,6 +1413,7 @@ static void loading(const QString& shots)
 
 int main(int argc, char** argv)
 {
+    qputenv("ASP_SLIM_BAR", "1"); // the top line as it is on Windows
     QApplication app(argc, argv);
     QApplication::setApplicationName("aspcheck");
     QApplication::setOrganizationName("aspcheck");
@@ -1438,6 +1439,7 @@ int main(int argc, char** argv)
     run("files", [&] { files(dir.path()); newFormat(dir.path()); });
     run("gifs", [&] { gifs(dir.path()); });
     run("video", [&] { video(dir.path()); });
+    run("frame", [&] { frame(dir.path(), shots); });
     run("window", [&] { window(dir.path(), shots); });
     run("cartoon", [&] { cartoon(dir.path(), shots); });
     run("studio", [&] { studio(dir.path(), shots); });
