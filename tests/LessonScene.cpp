@@ -20,11 +20,8 @@ static void toggle(T& t) { t.go("play"); }
 static LessonPlay list("scene-list", {
     {2, [](T& t) {
          ScenePanel* p = t.w.scenePanel();
-         const QPointF name = p->point(t.d->scene().parts[t.index("Body")].id);
          const int before = int(p->rows().size());
-         for (int x = 1; x < name.x() && p->rows().size() == before; x += 4) // (wherever the arrow is)
-             if (!QRect(p->point(t.d->scene().parts[t.index("Body")].id, ScenePanel::Eye) - QPoint(11, 11), QSize(22, 22)).contains(x, int(name.y())))
-                 t.press(p->list(), {double(x), name.y()});
+         row(t, "Body", ScenePanel::Arrow);
          CHECK(p->rows().size() > before);
      }},
     {3, [](T& t) { row(t, "Head"); }},

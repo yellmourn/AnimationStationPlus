@@ -30,6 +30,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 using namespace Asp;
 
@@ -93,6 +94,12 @@ public:
         return {r.left(), r.top(), kSwitch, r.height()};
     }
     QRect lock(const QModelIndex& i) const { return visualRect(i.siblingAtColumn(1)); }
+    bool onArrow(const QPoint& at) const
+    {
+        const QModelIndex i = indexAt(at).siblingAtColumn(0);
+        const int x = visualRect(i).left();
+        return i.isValid() && model()->hasChildren(i) && at.x() < x && at.x() >= x - indentation();
+    }
     QModelIndex index(QTreeWidgetItem* i) const { return indexFromItem(i); }
 
 protected:
@@ -176,6 +183,11 @@ protected:
     {
         const QPoint at = e->position().toPoint();
         const QModelIndex i = indexAt(at);
+        m_arrow = e->button() == Qt::LeftButton && onArrow(at);
+        if (m_arrow) { // (done here, because Windows' own style opens a branch only when the button is let go, and not always)
+            const QModelIndex row = i.siblingAtColumn(0);
+            return setExpanded(row, !isExpanded(row));
+        }
         if (i.isValid() && e->button() == Qt::LeftButton)
             for (int which : {int(ScenePanel::Eye), int(ScenePanel::Lock)})
                 if ((which == ScenePanel::Eye ? eye(i) : lock(i)).contains(at)) {
@@ -194,11 +206,21 @@ protected:
             m_panel->m_doc->select({});
         }
     }
+    void mouseReleaseEvent(QMouseEvent* e) override
+    {
+        if (!std::exchange(m_arrow, false))
+            QTreeWidget::mouseReleaseEvent(e);
+    }
+    void mouseMoveEvent(QMouseEvent* e) override
+    {
+        if (!m_arrow)
+            QTreeWidget::mouseMoveEvent(e);
+    }
     void mouseDoubleClickEvent(QMouseEvent* e) override
     {
         const QPoint at = e->position().toPoint();
         const QModelIndex i = indexAt(at);
-        if (i.isValid() && e->button() == Qt::LeftButton && (eye(i).contains(at) || lock(i).contains(at)))
+        if (i.isValid() && e->button() == Qt::LeftButton && (onArrow(at) || eye(i).contains(at) || lock(i).contains(at)))
             return mousePressEvent(e);
         const QModelIndex row = i.siblingAtColumn(0);
         if (i.isValid() && row.data(TypeRole).toInt() != CameraRow)
@@ -249,6 +271,7 @@ protected:
 
 private:
     ScenePanel* m_panel;
+    bool m_arrow = false; // the button went down on an arrow
 };
 
 ScenePanel::ScenePanel(Document* doc, const std::function<QAction*(const QString&)>& command, QWidget* parent) : QWidget(parent), m_doc(doc)
@@ -680,7 +703,7 @@ QPoint ScenePanel::point(const QString& id, int which) const
     if (!i)
         return {-1, -1};
     const QModelIndex x = m_tree->index(i);
-    return which == Eye ? m_tree->eye(x).center() : which == Lock ? m_tree->lock(x).center() : m_tree->eye(x).center() + QPoint(kSwitch + kIconWide, 0);
+    return which == Arrow ? QPoint(m_tree->eye(x).left() - m_tree->indentation() / 2, m_tree->eye(x).center().y()) : which == Eye ? m_tree->eye(x).center() : which == Lock ? m_tree->lock(x).center() : m_tree->eye(x).center() + QPoint(kSwitch + kIconWide, 0);
 }
 
 // ------------------------------------------------------------------------------------------------------------ camera

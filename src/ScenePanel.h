@@ -25,7 +25,7 @@ class ScenePanel : public QWidget
     Q_OBJECT
 public:
     enum Kind { Character, Background, Picture, Bone, Camera, Sound, kKinds };
-    enum Switch { Eye, Lock }; // (one more, such as a style, gets a column of its own next to the lock)
+    enum Switch { Arrow = -2, Eye = 0, Lock }; // (one more, such as a style, gets a column of its own next to the lock)
     explicit ScenePanel(Document* doc, const std::function<QAction*(const QString&)>& command, QWidget* parent = nullptr);
     QSize minimumSizeHint() const override; // as high as its texts need at this width; event() and the scroll area have to agree on it
     void setPaused(bool on); // while playing

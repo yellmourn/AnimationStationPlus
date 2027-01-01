@@ -1396,7 +1396,6 @@ static void loading(const QString& shots)
     Splash s;
     bool over = false;
     QObject::connect(&s, &Splash::finished, [&] { over = true; });
-    s.say("The window");
     s.show();
     QElapsedTimer t;
     t.start();
@@ -1404,6 +1403,7 @@ static void loading(const QString& shots)
     if (!shots.isEmpty())
         s.grab().save(shots + "/loading.png");
     mouse(&s, QEvent::MouseButtonPress, {50, 50});
+    CHECK(s.size() == QSize(376, 376)); // only the animation, nothing below it
     CHECK(!over); // not ready yet: can't be skipped
     s.ready();
     while (!over && t.elapsed() < 6000)
@@ -1449,6 +1449,7 @@ int main(int argc, char** argv)
     run("lessons", [&] { lessons(shots); });
     if (only.contains("speed"))
         speed(dir.path());
+    run("home", [&] { home(dir.path(), shots); });
     run("loading", [&] { loading(shots); });
     std::printf("%d checks passed, %d failed\n", g_good, g_bad);
     return g_bad ? 1 : 0;

@@ -95,6 +95,12 @@ const QHash<QString, QString>& paths()
         {"camera", "M3 7h12v10H3zM15 11l6-3.500v9L15 13M6.500 4.500a1.800 1.800 0 1 0 .01 0M11.500 4.500a1.800 1.800 0 1 0 .01 0"},
         {"landscape", "M3 19l6-9 4 5.500 2.500-3L21 19zM17 5a2 2 0 1 0 .01 0"},
         {"branches", "M6 4v14h5M6 10h5M14 8h6v4h-6zM14 16h6v4h-6zM3 4h6"},
+        {"home", "M4 11l8-7 8 7M6 9.500V20h12V9.500M10 20v-6h4v6"},
+        {"lessons", "M2 9l10-5 10 5-10 5zM6 11.500V17c3 2.500 9 2.500 12 0v-5.500M22 9v6"},
+        {"back", "M11 5l-7 7 7 7M4 12h16"},
+        {"tiles", "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"},
+        {"rows", "M4 6h.01M9 6h11M4 12h.01M9 12h11M4 18h.01M9 18h11"},
+        {"order", "M7 4v16M3.500 16L7 20l3.500-4M17 20V4M13.500 8L17 4l3.500 4"},
         {"close", "M7 7l10 10M17 7L7 17"},
     };
     return p;

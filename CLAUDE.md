@@ -19,6 +19,10 @@
   `CharacterCreator` (window, its own `Document` and `Canvas` on a copy from `Rig::takeOut`; frame 1 = set up, 2 = Try It) gives back through `Rig::putBack`, one undo step. `PartTree` =
   its tree, `CanvasBones.cpp` = bones with the mouse in both windows, tools Bone/Joint/Weights exist only there. A bone has no picture: commands that need one must skip it. Role "background" = a
   base that is no character (`selectedCharacter()`). Files .aspchar. Checks: `ASP_ONLY=skeleton,creator`.
+- Home screen: `HomePage` (shows and asks), `MainWindow::showHome` (does the work). main.cpp starts there, a `MainWindow` made by the checks starts in the editor.
+  Every change of the document (`Document::changed`) closes it. While it shows, only the commands named in `lockForHome` work: a new command that makes
+  sense without a project goes on that list. Its Lessons button triggers the command "lessons". Saving puts `preview.png` into the project's folder.
+  The loading screen shows the animation and nothing else (Jason's wish). Checks: `ASP_ONLY=home,loading`.
 - A frame without a pose uses the last pose before it. A part's position is where its turning point is, in the drawing space of its parent.
   `Drawing::at` = where the picture lies in the space of its part, so a drawing can grow without anything moving. `Part::anchor` = the spot of the
   parent a part hangs on (it goes along when the parent bends).

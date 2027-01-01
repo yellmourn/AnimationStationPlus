@@ -206,6 +206,11 @@ static void panel(const QString& dir, const QString& shots)
     w.command("background-practice")->trigger();
     CHECK(list->rows().size() == 3 && list->rows()[0] == "Camera" && list->rows()[2] == "Meadow");
     shoot("1-closed");
+    const int chosen = d->selected();
+    click(id("Body"), ScenePanel::Arrow); // the arrow opens and closes, and selects nothing
+    CHECK(list->rows().size() > 3 && d->selected() == chosen);
+    click(id("Body"), ScenePanel::Arrow);
+    CHECK(list->rows().size() == 3);
     // A click in the picture finds it in the list, a click in the list chooses it in the picture
     w.command("tool-pose")->trigger();
     const QPointF hand = (d->scene().transform(d->scene().indexOf(id("Left hand")), 1) * c->view()).map(QRectF(part("Left hand").drawing(1)->rect()).center());

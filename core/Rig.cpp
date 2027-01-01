@@ -214,7 +214,7 @@ static void placeBone(Scene* s, int i, int frame, const QPointF& from, const QPo
     Part& p = s->parts[i];
     Pose& q = p.poseForEdit(frame);
     bool ok = false;
-    const QTransform in = s->stand(frame, false, false).outer[i].inverted(&ok);
+    const QTransform in = s->stand(frame, false, false, false).outer[i].inverted(&ok);
     if (!ok)
         return;
     // Every bone is set up without an angle of its own: its tip tells where it goes.
@@ -236,7 +236,7 @@ static void placeBone(Scene* s, int i, int frame, const QPointF& from, const QPo
         s->parts[c].anchor = s->parts[c].pose(frame).pos;
 }
 
-void setBone(Scene* s, int i, int frame, const QPointF& from, const QPointF& to) { placeBone(s, i, frame, from, to, s->stand(frame, false, false)); }
+void setBone(Scene* s, int i, int frame, const QPointF& from, const QPointF& to) { placeBone(s, i, frame, from, to, s->stand(frame, false, false, false)); }
 
 // ---- Pictures on bones
 QList<int> bonesOf(const Scene& s, int i)

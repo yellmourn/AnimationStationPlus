@@ -4,12 +4,14 @@
 #include "CharacterPanel.h"
 #include "CharacterCreator.h"
 #include "Dialogs.h"
+#include "HomePage.h"
 #include "Import.h"
 #include "Lips.h"
 #include "Panels.h"
 #include "ProjectFile.h"
-#include "ScenePanel.h"
+#include "Render.h"
 #include "Rig.h"
+#include "ScenePanel.h"
 #include "SafeFile.h"
 #include "SoundPanel.h"
 #include "Starter.h"
@@ -17,6 +19,7 @@
 #include "Timeline.h"
 
 #include <QActionGroup>
+#include <QBuffer>
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QComboBox>
@@ -164,6 +167,7 @@ MainWindow::MainWindow(const QString& recoveryRoot) : m_doc(new Document(this)),
     makeMenus();
     defaultLayout();
 
+    connect(m_doc, &Document::changed, this, [this] { showHome(false); });
     connect(m_doc, &Document::changed, this, &MainWindow::refreshState);
     connect(m_doc, &Document::stateChanged, this, &MainWindow::refreshState);
     connect(m_doc, &Document::selectionChanged, this, &MainWindow::refreshState);
@@ -309,6 +313,7 @@ void MainWindow::makeActions()
         if (!f.isEmpty() && maybeSave())
             open(f);
     });
+    add("home", "&Home Screen", "home", {}, [this] { showHome(!atHome()); });
     add("save", "&Save", "save", {QKeySequence("Ctrl+S")}, [this] { save(); });
     add("save-as", "Save &As…", {}, {QKeySequence("Ctrl+Shift+S")}, [this] { saveAs(); });
     add("import", "&Import Picture…", "import", {QKeySequence("Ctrl+I")}, [this] {
@@ -1266,11 +1271,11 @@ void MainWindow::makeMenus()
         return m;
     };
     QMenu* file = menuBar()->addMenu("&File");
-    fill(file, {"new", "open"});
+    fill(file, {"home", "-", "new", "open"});
     m_recent = file->addMenu("Open &Recent");
     connect(m_recent, &QMenu::aboutToShow, this, [this] {
         m_recent->clear();
-        for (const QString& f : QSettings().value("recent").toStringList())
+        for (const QString& f : QSettings().value("recent").toStringList().mid(0, 10))
             if (QFileInfo::exists(f))
                 connect(m_recent->addAction(QFileInfo(f).completeBaseName().replace("&", "&&")), &QAction::triggered, this, [this, f] {
                     if (maybeSave())
@@ -1339,9 +1344,10 @@ void MainWindow::makeToolBar()
             t->addAction(m_actions.value(id));
         t->addSeparator();
     };
+    use({"home"});
     use({"new", "open", "save"});
     use({"undo", "redo"});
-    auto* import = new QToolButton;
+    auto* import = m_import = new QToolButton;
     import->setDefaultAction(m_actions.value("import"));
     import->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     t->addWidget(import);
@@ -2027,7 +2033,25 @@ void MainWindow::makePanels()
     h->addWidget(m_hint, 1);
     right->addWidget(bar);
     row->addLayout(right, 1);
-    setCentralWidget(middle);
+    m_home = new HomePage;
+    connect(m_home, &HomePage::newWanted, m_actions.value("new"), &QAction::trigger);
+    connect(m_home, &HomePage::openWanted, m_actions.value("open"), &QAction::trigger);
+    connect(m_home, &HomePage::lessonsWanted, this, [this] {
+        if (QAction* a = m_actions.value("lessons"))
+            a->trigger();
+    });
+    connect(m_home, &HomePage::backWanted, this, [this] { showHome(false); });
+    connect(m_home, &HomePage::projectWanted, this, &MainWindow::openFile);
+    connect(m_home, &HomePage::filesDropped, this, [this](const QStringList& f) { f.size() == 1 ? openFile(f[0]) : void(importPictures(f)); });
+    connect(m_home, &HomePage::forgetWanted, this, &MainWindow::forget);
+    connect(m_home, &HomePage::forgetAllWanted, this, [this] {
+        if (QMessageBox::question(this, "Recent Projects", "Empty the list of recent projects?\n\nThe projects themselves stay where they are.") == QMessageBox::Yes)
+            forget({});
+    });
+    m_middle = new QStackedWidget;
+    m_middle->addWidget(middle);
+    m_middle->addWidget(m_home);
+    setCentralWidget(m_middle);
     dock("options", "Tool Options", makeToolOptions());
     dock("pose", "Pose", makePose());
     dock("timeline", "Timeline", makeTimeline());
@@ -2159,7 +2183,10 @@ void MainWindow::refreshState()
     if (m_canvas->settings.setUp && (!part || part->bend.kind != Asp::Bend::Bones || (m_canvas->joint() < 0 && part->bend.points.size() > 1)))
         m_canvas->settings.setUp = false; // another part: bend, don't place joints
     refreshRig();
-    m_speed->setText(p.rate.text() + " FPS");
+    if (const QString speed = p.rate.text() + " FPS"; speed != m_speed->text()) {
+        m_speed->setText(speed);
+        fitBar();
+    }
     m_lengthText->setText(QString("%1 frames  ·  %2 s").arg(s.length).arg(s.length / p.rate.fps(), 0, 'f', 2));
     m_filling = true;
     m_frame->setMaximum(s.length);
@@ -2169,6 +2196,8 @@ void MainWindow::refreshState()
     m_stop->setValue(s.loopStop);
     m_filling = false;
     refreshFrame();
+    if (atHome())
+        lockForHome();
 }
 
 void MainWindow::refreshFrame()
@@ -2492,7 +2521,93 @@ void MainWindow::remember(const QString& file)
     QStringList r = s.value("recent").toStringList();
     r.removeAll(file);
     r.prepend(file);
-    s.setValue("recent", r.mid(0, 10));
+    r = r.mid(0, 40);
+    s.setValue("recent", r);
+    QVariantMap times = s.value("recentTimes").toMap();
+    times.insert(file, QDateTime::currentDateTime());
+    for (const QString& k : times.keys())
+        if (!r.contains(k))
+            times.remove(k);
+    s.setValue("recentTimes", times);
+}
+
+void MainWindow::forget(const QString& file)
+{
+    QSettings s;
+    QStringList r = s.value("recent").toStringList();
+    file.isEmpty() ? r.clear() : void(r.removeAll(file));
+    s.setValue("recent", r);
+    fillHome();
+}
+
+void MainWindow::fillHome()
+{
+    QSettings s;
+    QHash<QString, QDateTime> times;
+    const QVariantMap m = s.value("recentTimes").toMap();
+    for (auto i = m.begin(); i != m.end(); ++i)
+        times.insert(i.key(), i.value().toDateTime());
+    m_home->setRecent(s.value("recent").toStringList(), times);
+}
+
+bool MainWindow::atHome() const { return m_middle->currentWidget() == m_home; }
+
+void MainWindow::showHome(bool on)
+{
+    if (on == atHome())
+        return;
+    setUpdatesEnabled(false);
+    if (on) {
+        m_actions.value("play")->setChecked(false);
+        m_goBack = m_goBack || m_shown;
+        // (before the window was there its panels have no real sizes yet)
+        m_homeLayout = m_shown ? saveState(kLayoutVersion) : QSettings().value("window/layout").toByteArray();
+        for (QDockWidget* d : m_docks)
+            d->hide();
+        for (QToolBar* t : findChildren<QToolBar*>())
+            t->hide();
+        fillHome();
+        m_home->setBack(m_goBack ? m_doc->project().name : QString());
+        m_home->setLessons(m_actions.contains("lessons"));
+        m_middle->setCurrentWidget(m_home);
+        lockForHome();
+        happened("event:home");
+    } else {
+        m_goBack = true;
+        m_middle->setCurrentIndex(0);
+        for (QAction* a : m_homeLocked)
+            a->setEnabled(true);
+        m_homeLocked.clear();
+        m_layouts->setEnabled(true);
+        for (QToolBar* t : findChildren<QToolBar*>())
+            t->show();
+        if (m_homeLayout.isEmpty() || !restoreState(m_homeLayout, kLayoutVersion))
+            layout(false);
+        refreshState();
+        m_canvas->setFocus();
+        happened("event:home-left");
+    }
+    setUpdatesEnabled(true);
+}
+
+// Nothing may happen to a project that can't be seen: only these commands work at home.
+void MainWindow::lockForHome()
+{
+    static const QStringList free{"home", "new", "open", "lessons", "theme", "intro", "about", "exit"};
+    auto lock = [this](QAction* a) {
+        if (a->isEnabled()) {
+            a->setEnabled(false);
+            m_homeLocked.append(a);
+        }
+    };
+    for (auto i = m_actions.begin(); i != m_actions.end(); ++i)
+        if (!free.contains(i.key()))
+            lock(i.value());
+    for (QDockWidget* d : m_docks)
+        lock(d->toggleViewAction());
+    m_layouts->setEnabled(false);
+    setWindowTitle("AnimationStationPlus");
+    setWindowModified(false);
 }
 
 bool MainWindow::saveTo(const QString& file)
@@ -2502,6 +2617,13 @@ bool MainWindow::saveTo(const QString& file)
         QMessageBox::warning(this, "Save Project", "The project could not be saved.\n\n" + why);
         return false;
     }
+    // What is looked at right now, for the home screen. Without it the project is just as good.
+    const QSize size = m_doc->project().size;
+    QByteArray png;
+    QBuffer b(&png);
+    b.open(QIODevice::WriteOnly);
+    if (renderFrame(m_doc->scene(), m_doc->frame(), size, size.scaled(480, 480, Qt::KeepAspectRatio).expandedTo({1, 1}), true).save(&b, "PNG"))
+        SafeFile::write(QFileInfo(file).absoluteDir().filePath(ProjectFile::kPreview), png, &why);
     m_doc->saved(file, QFileInfo(file).completeBaseName());
     waitForAutosave();
     m_recovery->clear();
@@ -2639,10 +2761,53 @@ void MainWindow::showEvent(QShowEvent* e)
     Theme::titleBar(this);
     if (!m_shown) {
         m_shown = true;
-        if (!QSettings().contains("window/layout"))
+        if (!atHome() && !QSettings().contains("window/layout"))
             QTimer::singleShot(0, this, &MainWindow::defaultLayout);
-        m_canvas->setFocus();
+        if (!atHome())
+            m_canvas->setFocus();
     }
+}
+
+// In a narrow window the bar gives up what is easiest to find elsewhere (all of it is in the menus), so that its last button stays.
+void MainWindow::fitBar()
+{
+    auto* bar = findChild<QToolBar*>("main-bar");
+    const QList<QStringList> stages{{}, {"first", "last"}, {"undo", "redo"}, {"theme"}, {"onion"}}; // (the first one = the words of the import button)
+    auto drop = [&](int stage) {
+        if (stage == 0)
+            return m_import->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        for (const QString& id : stages[stage])
+            bar->removeAction(m_actions.value(id));
+    };
+    auto restore = [&](int stage) {
+        if (stage == 0)
+            return m_import->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        const QList<QAction*> there = bar->actions();
+        for (const QString& id : stages[stage]) {
+            QAction* a = m_actions.value(id);
+            int next = int(m_barOrder.indexOf(a)) + 1; // in front of the next one that is there
+            while (next < m_barOrder.size() && !there.contains(m_barOrder[next]))
+                ++next;
+            bar->insertAction(next < m_barOrder.size() ? m_barOrder[next] : nullptr, a);
+        }
+    };
+    if (m_barOrder.isEmpty())
+        m_barOrder = bar->actions();
+    while (!m_barSaved.isEmpty() && bar->sizeHint().width() + m_barSaved.last() <= width()) {
+        m_barSaved.removeLast();
+        restore(int(m_barSaved.size()));
+    }
+    while (m_barSaved.size() < stages.size() && bar->sizeHint().width() > width()) {
+        const int before = bar->sizeHint().width();
+        drop(int(m_barSaved.size()));
+        m_barSaved.append(before - bar->sizeHint().width());
+    }
+}
+
+void MainWindow::resizeEvent(QResizeEvent* e)
+{
+    QMainWindow::resizeEvent(e);
+    fitBar();
 }
 
 void MainWindow::closeEvent(QCloseEvent* e)
@@ -2651,7 +2816,10 @@ void MainWindow::closeEvent(QCloseEvent* e)
         return e->ignore();
     QSettings s;
     s.setValue("window/geometry", saveGeometry());
-    s.setValue("window/layout", saveState(kLayoutVersion));
+    if (!atHome())
+        s.setValue("window/layout", saveState(kLayoutVersion));
+    else if (!m_homeLayout.isEmpty())
+        s.setValue("window/layout", m_homeLayout);
     waitForAutosave();
     m_recovery->clear();
     m_autosave.stop();
