@@ -1148,7 +1148,7 @@ void MainWindow::makeToolBar()
     use({"home"});
     use({"new", "open", "save"});
     use({"undo", "redo"});
-    auto* import = new QToolButton;
+    auto* import = m_import = new QToolButton;
     import->setDefaultAction(m_actions.value("import"));
     import->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     t->addWidget(import);
@@ -2545,6 +2545,18 @@ void MainWindow::showEvent(QShowEvent* e)
         if (!atHome())
             m_canvas->setFocus();
     }
+}
+
+// In a narrow window the import button gives up its words, so that the last button of the bar stays.
+void MainWindow::resizeEvent(QResizeEvent* e)
+{
+    QMainWindow::resizeEvent(e);
+    const bool words = m_import->toolButtonStyle() == Qt::ToolButtonTextBesideIcon;
+    const int now = m_import->sizeHint().width(), bar = findChild<QToolBar*>("main-bar")->sizeHint().width();
+    m_import->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    const int full = bar + (words ? 0 : m_import->sizeHint().width() - now);
+    if (full > width())
+        m_import->setToolButtonStyle(Qt::ToolButtonIconOnly);
 }
 
 void MainWindow::closeEvent(QCloseEvent* e)

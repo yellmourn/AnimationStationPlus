@@ -70,6 +70,7 @@ public:
 protected:
     void closeEvent(QCloseEvent* e) override;
     void showEvent(QShowEvent* e) override;
+    void resizeEvent(QResizeEvent* e) override;
 
 private:
     QAction* add(const QString& id, const QString& text, const QString& icon, const QList<QKeySequence>& keys, const std::function<void()>& run);
@@ -136,7 +137,7 @@ private:
     bool m_goBack = false;              // there is something to go back to
     QStackedWidget* m_options = nullptr;
     QSpinBox *m_frame = nullptr, *m_start = nullptr, *m_stop = nullptr;
-    QToolButton* m_speed = nullptr;
+    QToolButton *m_speed = nullptr, *m_import = nullptr;
     QLabel *m_zoomText = nullptr, *m_where = nullptr, *m_hint = nullptr, *m_lengthText = nullptr, *m_poseTitle = nullptr;
     QDoubleSpinBox *m_x = nullptr, *m_y = nullptr, *m_w = nullptr, *m_hgt = nullptr, *m_angle = nullptr, *m_px = nullptr, *m_py = nullptr;
     QSlider* m_width = nullptr;

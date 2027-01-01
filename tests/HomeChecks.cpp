@@ -126,6 +126,14 @@ void home(const QString& dir, const QString& shots)
     CHECK(w.command("save")->isEnabled() && w.command("import")->isEnabled() && !w.command("undo")->isEnabled());
     CHECK(w.windowTitle().startsWith("Waving"));
     shoot("editor");
+    // The bar keeps its last button in a narrow window
+    w.resize(1200, 700);
+    wait(80);
+    CHECK(!w.spotRect("control:top/Save GIF or Video").isEmpty());
+    shoot("narrow");
+    w.resize(1440, 860);
+    wait(80);
+    CHECK(!w.spotRect("control:top/Save GIF or Video").isEmpty());
 
     // There and back: panels stand as before, also closed ones; nothing was changed
     QDockWidget* color = nullptr;
