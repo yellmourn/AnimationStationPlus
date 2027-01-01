@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="700" height="520" viewBox="0 0 700 520">
+<g id="Tail" stroke="#2a2f3a" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><path d="M400 428c40 8 96 12 140 8s90-2 118-4c26-2 26-46 0-46-30 0-76 4-118 6s-100-2-140-14z" fill="#e39a4f"/><path d="M610 386h48c26 0 26 44 0 46l-48 2z" fill="#fff3df"/></g>
+<g id="Cat" stroke="#2a2f3a" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><path d="M210 480c-20-130 30-210 110-210s122 90 118 210z" fill="#e39a4f"/><path d="M262 480c-6-80 20-130 54-130s56 50 54 130z" fill="#fff3df"/>
+<path d="M206 176l-10-112 74 52q46-16 92 0l74-52-10 112c10 90-50 128-110 128s-120-38-110-128z" fill="#e39a4f"/>
+<circle cx="270" cy="190" r="15" fill="#2a2f3a" stroke="none"/><circle cx="362" cy="190" r="15" fill="#2a2f3a" stroke="none"/><path d="M306 222h20l-10 12z" fill="#e2737c"/><path d="M316 234q-18 24-36 8M316 234q18 24 36 8M186 210l-50-8M186 232l-50 8M446 210l50-8M446 232l50 8" fill="none"/>
+<path d="M240 482v-40M300 482v-30M332 482v-30M396 482v-40" fill="none"/></g></svg>

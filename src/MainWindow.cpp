@@ -255,6 +255,7 @@ QAction* MainWindow::add(const QString& id, const QString& text, const QString& 
         m_icons.append({a, icon});
     if (run)
         connect(a, &QAction::triggered, this, run);
+    connect(a, &QAction::triggered, this, [this, id] { happened("command:" + id); });
     addAction(a);
     m_actions.insert(id, a);
     return a;
@@ -519,6 +520,7 @@ void MainWindow::makeActions()
                 return true;
             });
     });
+    add("lessons", "&Lessons…", {}, {QKeySequence("F1")}, [this] { showLessons(); });
     add("about", "&About AnimationStationPlus", {}, {}, [this] { AboutDialog(this).exec(); });
 
     makeCharacterActions();
@@ -1281,7 +1283,7 @@ void MainWindow::makeMenus()
         windows->addAction(d->toggleViewAction());
     windows->addSeparator();
     windows->addMenu(m_layouts);
-    fill(menuBar()->addMenu("&Help"), {"about"});
+    fill(menuBar()->addMenu("&Help"), {"lessons", "-", "about"});
     m_poseMenu = new QMenu(this);
     fill(m_poseMenu, {"pose-add", "pose-remove", "copy", "paste", "-", "repeat", "to-frames", "frame-insert", "frame-remove", "-", "drawing-new", "drawing-copy", "-"});
     m_poseMenu->addMenu(m_attach);
@@ -1967,7 +1969,7 @@ void MainWindow::makePanels()
     auto* row = new QHBoxLayout(middle);
     row->setContentsMargins(0, 0, 0, 0);
     row->setSpacing(2);
-    row->addWidget(makeTools());
+    row->addWidget(m_toolColumn = makeTools());
     auto* right = new QVBoxLayout;
     right->setSpacing(0);
     right->addWidget(m_canvas, 1);
@@ -2420,6 +2422,7 @@ void MainWindow::open(const QString& file)
     m_doc->reset(p, file, true);
     m_canvas->fit();
     remember(file);
+    happened("event:opened");
     if (!notes.isEmpty())
         QMessageBox::information(this, "Open Project", notes.join("\n\n"));
 }
@@ -2445,6 +2448,7 @@ bool MainWindow::saveTo(const QString& file)
     m_recovery->clear();
     m_storedState = m_doc->stateId();
     remember(file);
+    happened("event:saved");
     return true;
 }
 
@@ -2500,6 +2504,7 @@ void MainWindow::exportFile()
     s.setValue("paths/exports", QFileInfo(file).absolutePath());
     if (!runExport(m_doc->project(), choice, file, this))
         return;
+    happened("event:exported");
     QMessageBox done(QMessageBox::Information, d.windowTitle(), QString("\"%1\" is ready (%2 MB).").arg(QFileInfo(file).fileName()).arg(QFileInfo(file).size() / 1e6, 0, 'f', 1),
                      QMessageBox::Ok, this);
     auto* watch = done.addButton("Open It", QMessageBox::ActionRole);

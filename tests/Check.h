@@ -17,3 +17,4 @@ void skeleton(const QString& dir, const QString& shots);
 void creator(const QString& dir, const QString& shots); // CreatorChecks.cpp
 void character(const QString& dir, const QString& shots);
 void cartoon(const QString& dir, const QString& shots); // CartoonChecks.cpp
+void lessons(const QString& shots); // LessonChecks.cpp
