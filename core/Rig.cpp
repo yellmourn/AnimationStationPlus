@@ -28,7 +28,7 @@ DrawingPtr nothing()
 void keepPlace(Scene* s, int i, int frame, const QTransform& place)
 {
     bool ok = false;
-    const QTransform in = s->stand(frame, false, false).outer[i].inverted(&ok);
+    const QTransform in = s->stand(frame, false, false, false).outer[i].inverted(&ok);
     if (ok)
         s->parts[i].poseForEdit(frame).setMatrix(place * in, s->parts[i].pivot);
 }
@@ -160,7 +160,7 @@ int addBone(Scene* s, int parent, const QPointF& from, const QPointF& to, int fr
 
 void setBone(Scene* s, int i, int frame, const QPointF& from, const QPointF& to)
 {
-    const Stand was = s->stand(frame, false, false);
+    const Stand was = s->stand(frame, false, false, false);
     const QString id = s->parts[i].id;
     QList<int> children, follow;
     for (int c = 0; c < s->parts.size(); ++c)
@@ -215,7 +215,7 @@ double width(const Part& p)
 
 void connect(Scene* s, int picture, const QList<int>& chosen, int frame)
 {
-    const Stand st = s->stand(frame, false, false);
+    const Stand st = s->stand(frame, false, false, false);
     const QTransform place = st.to[picture];
     const QString id = s->parts[picture].id;
     QHash<QString, Envelope> weights; // what was set before stays
@@ -386,7 +386,7 @@ int boneAt(const Scene& s, int i, const QPointF& rest)
 
 int connectAll(Scene* s, int root, int frame)
 {
-    const Stand st = s->stand(frame, false, false);
+    const Stand st = s->stand(frame, false, false, false);
     QList<int> bones, pictures;
     for (int i : s->family(root)) {
         const Part& p = s->parts[i];
@@ -527,7 +527,7 @@ int fromParts(Scene* s, int root, int frame)
         QPointF from, to;
         QString name, role;
     };
-    const Stand st = s->stand(frame, false, false);
+    const Stand st = s->stand(frame, false, false, false);
     QList<Joint> all;
     QHash<QString, QString> of;
     const QString base = s->parts[root].kind == Part::Base ? s->parts[root].id : QString();
@@ -619,7 +619,7 @@ int mirror(Scene* s, int from, double middle, int frame)
     for (const QString& id : std::as_const(bones)) {
         const int i = s->indexOf(id);
         const Part b = s->parts[i];
-        const QLineF l{flip(s->stand(frame, false, false).to[i].map(b.pivot)), flip(s->stand(frame, false, false).to[i].map(b.tip))};
+        const QLineF l{flip(s->stand(frame, false, false, false).to[i].map(b.pivot)), flip(s->stand(frame, false, false, false).to[i].map(b.tip))};
         const int n = addBone(s, s->indexOf(now.value(b.parent, b.parent)), l.p1(), l.p2(), frame, other(b.name));
         Part& p = s->parts[n];
         p.color = b.color;
@@ -639,7 +639,7 @@ int mirror(Scene* s, int from, double middle, int frame)
         for (int b : bonesOf(*s, i))
             on.append(now.value(s->parts[b].id));
         const bool fixed = p.fixed;
-        QTransform to = s->stand(frame, false, false).to[i];
+        QTransform to = s->stand(frame, false, false, false).to[i];
         to *= QTransform(-1, 0, 0, 1, 2 * middle, 0);
         p.id = newId();
         p.name = other(p.name);
@@ -716,7 +716,7 @@ void putBack(Scene* s, const Scene& before, const Scene& after)
         const int was = before.parentOf(old);
         if (was >= 0 && before.parts[was].kind == Part::Bone)
             continue;
-        const Stand st = after.stand(1, false, false);
+        const Stand st = after.stand(1, false, false, false);
         if (length(st.to[up].map(QPointF()) - st.to[after.indexOf(p.id)].map(p.pivot)) < 1)
             taken.insert(after.parts[up].id, p.id);
     }
@@ -750,7 +750,7 @@ void putBack(Scene* s, const Scene& before, const Scene& after)
             const bool driver = taken.contains(p.id), rider = taken.values().contains(p.id);
             double scale = 1;
             if (driver) { // positions were counted in the drawing it was attached to
-                const Stand a = before.stand(1, false, false), b = after.stand(1, false, false);
+                const Stand a = before.stand(1, false, false, false), b = after.stand(1, false, false, false);
                 const double inner = std::sqrt(std::abs(b.outer[after.indexOf(p.id)].determinant()));
                 scale = inner > 1e-9 ? std::sqrt(std::abs(a.outer[then].determinant())) / inner : 1;
             }
@@ -906,7 +906,7 @@ int fromFile(Scene* s, const QByteArray& data, const QSize& size, QString* error
     if (root == c.parts.size())
         root = 0;
     // All of it in the picture
-    const Stand st = c.stand(1, false, false);
+    const Stand st = c.stand(1, false, false, false);
     const QRectF b = st.to[root].mapRect(box(c, st, root));
     Part& r = c.parts[root];
     const double k = std::min({1.0, size.width() * 0.95 / b.width(), size.height() * 0.95 / b.height()});

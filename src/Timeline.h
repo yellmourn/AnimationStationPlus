@@ -28,6 +28,7 @@ public:
     QPoint framePoint(int part, int frame) const;
     QPoint soundPoint(int track, int frame) const;
     QPoint boardPoint(int control, int frame) const;
+    QPoint cameraPoint(int frame) const;
     QPoint switchPoint(int part, int which) const; // 0 show, 1 only this, 2 lock, 3 faint copies, 4 color, 5 open
 
 signals:
@@ -38,6 +39,7 @@ signals:
     void say(const QString& text);
     void soundWanted(); // the panel with its settings
     void boardWanted();
+    void cameraWanted();
 
 protected:
     void paintEvent(QPaintEvent*) override;
@@ -58,13 +60,15 @@ private:
         int part;
         int value; // -1 = the part itself, 0 position, 1 size, 2 angle, from kBoard on: a board of it; from kSound on (part -1): sounds
     };
-    enum Drag { None, Scrub, Before, After, Length, MovePose, First, Last, Reorder, Range, MoveClip, ClipFirst, ClipLast, MoveKey };
-    static constexpr int kBoard = 10, kSound = 1000;
+    enum Drag { None, Scrub, Before, After, Length, MovePose, First, Last, Reorder, Range, MoveClip, ClipFirst, ClipLast, MoveKey, MoveCamera };
+    static constexpr int kBoard = 10, kSound = 1000, kCamera = 2000;
     const Asp::Control* board(int row) const; // null = another kind of row
     int track(int row) const;                 // -1 = another kind of row
     int clipAt(int track, int x) const;       // -1 = none
     void paintSound(QPainter& p, int row, int y);
     void paintBoard(QPainter& p, int row, int y);
+    bool camera(int row) const { return row >= 0 && m_rows[row].value == kCamera; }
+    void paintCamera(QPainter& p, int y);
     void renameRow(int y, const QString& name, const std::function<void(const QString&)>& done);
     void rebuild();
     void updateScroll();

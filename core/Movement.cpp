@@ -17,7 +17,7 @@ namespace Asp::Movements {
 namespace {
 double height(const Scene& s, int root, int frame) // of the whole character, in the picture
 {
-    const Stand st = s.stand(frame, false, false);
+    const Stand st = s.stand(frame, false, false, false);
     QRectF box;
     for (int i : s.family(root))
         if (const int d = st.pose[i].drawing; d >= 0 && d < s.parts[i].drawings.size() && !s.parts[i].drawings[d]->empty())
@@ -26,7 +26,7 @@ double height(const Scene& s, int root, int frame) // of the whole character, in
 }
 double unit(const Scene& s, int i, int frame) // a pixel of the space a part is placed in, in the picture
 {
-    const QTransform t = s.stand(frame, false, false).outer[i];
+    const QTransform t = s.stand(frame, false, false, false).outer[i];
     return std::max(1e-6, std::sqrt(std::abs(t.determinant())));
 }
 } // namespace

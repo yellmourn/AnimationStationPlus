@@ -80,6 +80,7 @@ bool Canvas::prepare(Project* next, int* part)
         for (const Part& p : std::as_const(s.parts))
             n += p.name.startsWith("Drawing ");
         s.parts.prepend(next->drawingPart(QString("Drawing %1").arg(n), settings.detail));
+        s.toView(&s.parts[0], m_doc->frame());
         i = 0;
     }
     Part& p = s.parts[i];
@@ -287,6 +288,7 @@ void Canvas::pickAt(const QPointF& at)
     p.translate(-std::floor(q.x()), -std::floor(q.y()));
     RenderOptions o;
     o.only = m_doc->solo;
+    o.styled = false; // the color it was drawn with
     drawFrame(p, m_doc->scene(), m_doc->frame(), m_doc->project().size, o);
     p.end();
     settings.color = QColor(one.pixel(0, 0)).toRgb();

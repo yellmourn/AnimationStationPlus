@@ -1,5 +1,6 @@
 #include "Canvas.h"
 
+#include "Style.h"
 #include "Theme.h"
 
 #include <QDragEnterEvent>
@@ -44,6 +45,12 @@ Canvas::Canvas(Document* doc, QWidget* parent) : QWidget(parent), m_doc(doc)
     settings.brush[2].size = 24;
     settings.brush[2].pressureSize = false;
     setTabletTracking(true);
+    m_sharpen.setSingleShot(true);
+    m_sharpen.setInterval(140);
+    connect(&m_sharpen, &QTimer::timeout, this, [this] {
+        m_rough = false;
+        refresh();
+    });
 }
 
 void Canvas::refresh()
@@ -75,6 +82,13 @@ void Canvas::setPlaying(bool on)
 {
     endDrag(true);
     m_playing = on;
+    m_played.clear();
+    refresh();
+}
+
+void Canvas::setStyled(bool on)
+{
+    m_styled = on;
     m_played.clear();
     refresh();
 }
@@ -190,6 +204,7 @@ void Canvas::paintScene(QPainter& p, const Scene& s, RenderOptions o) const
         p.setTransform(v, true);
         RenderOptions f = o;
         f.background = false;
+        f.styled = false;
         f.onionBefore = f.onionAfter = 0;
         drawFrame(p, s, m_doc->frame(), size, f);
         p.restore();
@@ -218,6 +233,8 @@ void Canvas::paintEvent(QPaintEvent* e)
 
     RenderOptions o;
     o.only = m_doc->solo;
+    o.styled = styled() || (m_playing && m_styled);
+    o.quick = m_playing || m_rough;
     if (m_playing) {
         const QPixmap* have = m_played.object(m_doc->frame());
         if (have)
@@ -258,6 +275,13 @@ void Canvas::paintEvent(QPaintEvent* e)
         p.drawPixmap(0, 0, m_above);
     } else {
         if (m_stale || m_still.size() != this->size() * devicePixelRatioF()) {
+            if (o.styled && Styles::used(s)) {
+                if (m_doc->previewing() && !m_rough) {
+                    m_rough = o.quick = true;
+                }
+                if (m_rough)
+                    m_sharpen.start();
+            }
             m_still = sheet(k.desk);
             QPainter q(&m_still);
             paintScene(q, s, o);
@@ -273,7 +297,9 @@ void Canvas::paintEvent(QPaintEvent* e)
         p.drawText(page, Qt::AlignCenter | Qt::TextWordWrap, draws(m_tool) ? "Draw here" : "Drop a picture here, choose Import Picture above,\nor take the brush and draw");
     }
     p.setRenderHint(QPainter::Antialiasing);
+    drawChosen(p);
     drawHandles(p);
+    drawCamera(p);
     drawRig(p);
     drawCursor(p);
 }
@@ -322,7 +348,7 @@ void Canvas::updateCursor(const QPointF& at)
         return setCursor(settings.brush[m_tool - Brush].size * brushScale() > 7 ? Qt::BlankCursor : Qt::CrossCursor); // (a circle shows its size)
     if (m_tool == Fill || m_tool == Pick || m_tool == Cut || m_tool == Bend)
         return setCursor(Qt::CrossCursor);
-    if (m_tool == Trace)
+    if (m_tool == Trace || m_tool == Camera)
         return setCursor(Qt::SizeAllCursor);
     if (m_tool == Reach)
         return setCursor(Qt::PointingHandCursor);
@@ -385,6 +411,11 @@ void Canvas::mousePressEvent(QMouseEvent* e)
     }
     if (m_tool == Reach) {
         startPull(at);
+        return;
+    }
+    if (m_tool == Camera) {
+        m_drag = e->modifiers() & Qt::ShiftModifier ? ZoomCamera : e->modifiers() & Qt::ControlModifier ? TurnCamera : MoveCamera;
+        m_start = m_doc->project();
         return;
     }
     m_grab = hit(at);
@@ -452,6 +483,8 @@ void Canvas::mouseMoveEvent(QMouseEvent* e)
         return dragBend(at);
     if (m_drag == Pull)
         return dragPull(at);
+    if (m_drag == MoveCamera || m_drag == ZoomCamera || m_drag == TurnCamera)
+        return dragCamera(at);
     dragTo(at, e->modifiers());
 }
 
@@ -579,7 +612,7 @@ void Canvas::endDrag(bool keep)
         return;
     if (!keep)
         return m_doc->cancelPreview();
-    const char* names[] = {"", "", "Move", "Turn", "Resize", "Move Turning Point", "", "", "", "Bend", "Pull Limb"};
+    const char* names[] = {"", "", "Move", "Turn", "Resize", "Move Turning Point", "", "", "", "Bend", "Pull Limb", "Move Camera", "Camera Zoom", "Tilt Camera"};
     m_doc->apply(m_doc->project(), names[was]);
 }
 
@@ -639,10 +672,14 @@ void Canvas::keyPressEvent(QKeyEvent* e)
     case Qt::Key_Down: d = {0, 1}; break;
     default: return QWidget::keyPressEvent(e);
     }
-    if (!editable() || m_drag != None)
+    if (m_drag != None)
         return;
     if (e->modifiers() & Qt::ShiftModifier)
         d *= 10;
+    if (m_tool == Camera)
+        return nudgeCamera(d);
+    if (!editable())
+        return;
     Project next = m_doc->project();
     const int i = m_doc->selected(), f = m_doc->frame();
     const QTransform in = next.scenes[0].parentTransform(i, f).inverted();

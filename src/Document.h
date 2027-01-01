@@ -36,7 +36,10 @@ public:
     int frame() const { return m_frame; }
     void setFrame(int f);
     int selected() const { return scene().indexOf(m_selected); } // -1 = nothing
-    void select(const QString& partId);
+    void select(const QString& partId);     // or kCamera
+    static constexpr const char* kCamera = "camera";
+    bool cameraSelected() const { return m_selected == QLatin1String(kCamera); }
+    QString selectedId() const { return m_selected; }
     // A piece of sound clicked in the timeline ("" = none). The part stays selected.
     QString clip() const { return m_clip; }
     const Asp::Clip* sound() const;

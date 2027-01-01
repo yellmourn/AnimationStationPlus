@@ -7,6 +7,7 @@
 
 #include <QCache>
 #include <QPixmap>
+#include <QTimer>
 #include <QWidget>
 
 #include <memory>
@@ -17,7 +18,7 @@ class Canvas : public QWidget
 {
     Q_OBJECT
 public:
-    enum Tool { Pose, Pivot, Hand, Zoom, Brush, Pencil, Eraser, Fill, Pick, Cut, Trace, Bend, Reach };
+    enum Tool { Pose, Pivot, Hand, Zoom, Brush, Pencil, Eraser, Fill, Pick, Cut, Trace, Bend, Reach, Camera };
     struct Settings {
         bool move = true, turn = true, resize = true; // which handles work
         bool keepShape = true, snap = false;
@@ -41,6 +42,8 @@ public:
     static bool draws(Tool t) { return t == Brush || t == Pencil || t == Eraser || t == Fill; }
     void setOnion(bool on, int before, int after);
     void setPlaying(bool on);
+    void setStyled(bool on); // shows the style of the scene (not while drawing: there it's your own colors)
+    bool styled() const { return m_styled && !draws(m_tool) && m_tool != Pick && m_tool != Cut && m_tool != Trace; }
     double zoom() const { return m_zoom; }
     void setZoom(double z, QPointF around = {-1, -1});
     void fit();
@@ -81,7 +84,7 @@ protected:
     void dropEvent(QDropEvent* e) override;
 
 private:
-    enum Drag { None, Pan, Move, Turn, Resize, MovePivot, Draw, CutLine, MoveGhost, BendPoint, Pull };
+    enum Drag { None, Pan, Move, Turn, Resize, MovePivot, Draw, CutLine, MoveGhost, BendPoint, Pull, MoveCamera, ZoomCamera, TurnCamera };
     bool editable() const;
     int hit(const QPointF& at) const; // handle under the mouse, -1 = none
     void updateCursor(const QPointF& at);
@@ -110,6 +113,12 @@ private:
     void drawCursor(QPainter& p);
     QRect cursorRect() const;
 
+    // The camera and what is chosen without handles (CanvasScene.cpp)
+    void dragCamera(const QPointF& at);
+    void drawCamera(QPainter& p);
+    void drawChosen(QPainter& p);
+    void nudgeCamera(const QPointF& by);
+
     // Bending
     void pressBend(QMouseEvent* e);
     void dragBend(const QPointF& at);
@@ -122,7 +131,7 @@ private:
     Tool m_tool = Pose;
     double m_zoom = 1;
     QPointF m_pan;           // middle of the picture from the middle of the window
-    bool m_fit = true, m_playing = false, m_onion = true;
+    bool m_fit = true, m_playing = false, m_onion = true, m_styled = true, m_rough = false;
     int m_before = 4, m_after = 2;
     Drag m_drag = None;
     int m_grab = -1;
@@ -130,6 +139,7 @@ private:
     QPointF m_from, m_panFrom, m_mouse{-1000, -1000};
     Asp::Project m_start;
     QString m_part;
+    QTimer m_sharpen;              // after a drag the style is drawn finely again
     QCache<int, QPixmap> m_played; // finished frames while playing
     QPixmap m_still;               // the frame, without handles
     bool m_stale = true;

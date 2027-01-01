@@ -1,6 +1,7 @@
 #include "Model.h"
 
 #include "Bend.h"
+#include "Camera.h"
 #include "Character.h"
 #include "Rig.h"
 
@@ -450,6 +451,8 @@ void Scene::place(Stand* s) const
     const int n = int(parts.size());
     s->outer.fill({}, n);
     s->to.fill({}, n);
+    const bool seen = s->cam.size() == n;
+    QList<QTransform> still(seen ? n : 0); // without the camera
     QHash<QString, int> index;
     for (int i = 0; i < n; ++i)
         index.insert(parts[i].id, i);
@@ -477,8 +480,13 @@ void Scene::place(Stand* s) const
                 continue;
             }
             if (up >= 0 && state[up] == 2) // the space of that part's drawings, so that it moves, turns and grows with it
-                s->outer[i] = Bending::at(parts[up].bend, s->pose[up], parts[i].anchor) * s->to[up];
+                s->outer[i] = Bending::at(parts[up].bend, s->pose[up], parts[i].anchor) * (seen ? still[up] : s->to[up]);
             s->to[i] = s->pose[i].matrix(parts[i].pivot) * s->outer[i];
+            if (seen) {
+                still[i] = s->to[i];
+                s->outer[i] *= s->cam[i];
+                s->to[i] *= s->cam[i];
+            }
             state[i] = 2;
             way.removeLast();
         }
@@ -498,8 +506,14 @@ void Scene::limit(Stand* s) const
         place(s);
 }
 
-Stand Scene::stand(int frame, bool pins, bool helping) const
+Stand Scene::stand(int frame, bool pins, bool helping, bool camera) const
 {
+    if (camera) { // (last of all: pins and limbs know nothing about it)
+        Stand s = stand(frame, pins, helping, false);
+        if (moving())
+            look(&s, frame);
+        return s;
+    }
     Stand s;
     s.pose.reserve(parts.size());
     for (const Part& p : parts)
@@ -528,7 +542,7 @@ Stand Scene::stand(int frame, bool pins, bool helping) const
         const int from = p.poses[k].frame; // where it was put down
         if (from >= p.lookFrame(frame))
             continue;
-        const Stand then = stand(from, false, helping);
+        const Stand then = stand(from, false, helping, false);
         const QPointF hold = Bending::grip(*this, i);
         Bending::Reach r;
         r.keep = then.to[i];
@@ -588,17 +602,22 @@ void Scene::attach(int part, int to, int frame, bool everywhere)
         p.fixed = false;
     p.parent = to < 0 ? QString() : parts[to].id;
     p.anchor = {};
+    // It comes to stand where that one stands, but the layers of a background keep their own distance
+    if (to < 0 || Background::is(parts[Character::rootOf(*this, to)]))
+        setDistance(part, was.distance(part));
+    else
+        p.distance = 0;
     if (to >= 0) {
-        const Stand s = was.stand(frame, true, false);
+        const Stand s = was.stand(frame, true, false, false);
         bool ok = false;
         const QPointF q = s.to[to].inverted(&ok).map(s.to[part].map(p.pivot));
         p.anchor = ok ? Bending::unmap(parts[to].bend, s.pose[to], q) : parts[to].pivot;
     }
     auto convert = [&](Pose& q, int f) { // where it was in the picture, seen from its new place
         bool ok = false;
-        const QTransform in = stand(f, true, false).outer[part].inverted(&ok);
+        const QTransform in = stand(f, true, false, false).outer[part].inverted(&ok);
         if (ok)
-            q.setMatrix(was.stand(f, true, false).to[part] * in, p.pivot);
+            q.setMatrix(was.stand(f, true, false, false).to[part] * in, p.pivot);
     };
     QList<Pose> next;
     if (!everywhere) {
@@ -654,7 +673,7 @@ void Scene::removePart(int part)
 void Scene::setPin(int part, int frame, bool on)
 {
     // What the pin did to the limb becomes ordinary poses in this frame, so nothing jumps.
-    const Stand now = stand(frame, true, false), plain = stand(frame, false, false);
+    const Stand now = stand(frame, true, false, false), plain = stand(frame, false, false, false);
     for (int i = 0; i < parts.size(); ++i)
         if (now.pose[i].angle != plain.pose[i].angle || now.pose[i].bend != plain.pose[i].bend) {
             Pose& q = parts[i].poseForEdit(frame);
@@ -681,6 +700,8 @@ void Scene::insertFrames(int at, int count)
     for (Control& c : controls)
         for (Control::Key& q : c.keys)
             q.frame += q.frame > at ? count : 0;
+    for (Camera::Key& q : camera.keys)
+        q.frame += q.frame > at ? count : 0;
     for (Helper& h : helpers) {
         h.first += h.first > at ? count : 0;
         h.last += h.last && h.last >= at ? count : 0;
@@ -708,6 +729,16 @@ void Scene::removeFrames(int at, int count)
     for (SoundTrack& t : sounds)
         for (Clip& c : t.clips)
             c.start = moved(c.start);
+    {
+        QList<Camera::Key> next;
+        for (Camera::Key q : std::as_const(camera.keys)) {
+            q.frame = moved(q.frame);
+            if (!next.isEmpty() && next.last().frame == q.frame)
+                next.removeLast();
+            next.append(q);
+        }
+        camera.keys = next;
+    }
     for (Control& c : controls) {
         QList<Control::Key> next;
         for (Control::Key q : std::as_const(c.keys)) {
@@ -921,6 +952,7 @@ Project Project::blank(const QSize& size, const Rate& rate, int length)
     s.id = newId();
     s.name = "Scene 1";
     s.length = s.loopStop = length;
+    s.camera.middle = QPointF(size.width(), size.height()) / 2;
     p.scenes.append(s);
     return p;
 }
@@ -968,6 +1000,14 @@ void Project::setRate(const Rate& r, bool keepTime)
             }
             c.keys = out;
         }
+        QList<Camera::Key> looks;
+        for (Camera::Key q : std::as_const(s.camera.keys)) {
+            q.frame = start(q.frame);
+            if (!looks.isEmpty() && looks.last().frame == q.frame)
+                looks.removeLast();
+            looks.append(q);
+        }
+        s.camera.keys = looks;
         for (Helper& h : s.helpers) {
             h.first = start(h.first);
             h.last = h.last ? std::max(h.first, end(h.last)) : 0;
@@ -985,6 +1025,7 @@ void Project::setRate(const Rate& r, bool keepTime)
             }
             p.poses = out;
             p.first = start(p.first);
+            p.drift /= k;
             if (p.last)
                 p.last = std::max(p.first, end(p.last));
             if (p.loopTo) {

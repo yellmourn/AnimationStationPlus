@@ -198,7 +198,7 @@ const QList<Recipe>& recipes()
         add("tv", Flat, [](Recipe& r) { r.colors = 1.22f, r.outline = 4.5f, r.ink = {.07f, .07f, .09f}, r.backLine = .85f, r.mood = .45f; });
         add("cel", Cel, [](Recipe& r) { r.shade = 1, r.edge = .14f, r.cast = 1, r.ground = 1, r.outline = 2.2f, r.ownLine = true, r.ink = {.20f, .17f, .22f}, r.backLine = .7f, r.colors = 1.08f, r.haze = .25f, r.mood = .8f; });
         add("anime", Cel, [](Recipe& r) { r.shade = 1, r.edge = .17f, r.soft = .022f, r.deep = .6f, r.cast = 1, r.ground = .9f, r.gloss = .9f, r.ownLine = true, r.ink = {.38f, .29f, .37f}, r.line = .95f, r.backLine = .28f, r.glow = .16f, r.haze = .5f, r.mood = 1; });
-        add("anime-film", Cel, [](Recipe& r) { r.shade = 1, r.edge = .22f, r.soft = .05f, r.deep = .8f, r.cast = 1, r.ground = 1, r.rim = .85f, r.gloss = .7f, r.ownLine = true, r.ink = {.36f, .26f, .38f}, r.line = .85f, r.backLine = .12f, r.colors = 1.14f, r.glow = .34f, r.haze = .62f, r.vignette = .22f, r.beam = .38f, r.mood = 1; });
+        add("anime-film", Cel, [](Recipe& r) { r.shade = 1, r.edge = .22f, r.soft = .05f, r.deep = .8f, r.cast = 1, r.ground = 1, r.rim = .85f, r.gloss = .7f, r.ownLine = true, r.ink = {.36f, .26f, .38f}, r.line = .85f, r.backLine = .12f, r.colors = 1.14f, r.glow = .34f, r.haze = .62f, r.vignette = .22f, r.beam = .27f, r.mood = 1; });
         add("anime-90s", Cel, [](Recipe& r) { r.shade = 1.12f, r.edge = .10f, r.soft = .015f, r.cast = 1, r.ground = .8f, r.gloss = .6f, r.ownLine = true, r.ink = {.15f, .12f, .17f}, r.backLine = .35f, r.colors = .86f, r.glow = .2f, r.haze = .3f, r.grain = .5f, r.vignette = .15f, r.faded = true, r.mood = .8f; });
         add("manga", Manga, [](Recipe& r) { r.shade = 1, r.edge = .05f, r.cast = 1, r.ground = .7f, r.outline = 1.6f, r.ink = {.05f, .05f, .06f}, r.backLine = .85f; });
         add("storybook", Wash, [](Recipe& r) { r.shade = 1, r.cast = .7f, r.ground = .5f, r.ownLine = true, r.ink = {.45f, .38f, .38f}, r.line = .8f, r.backLine = .5f, r.haze = .3f, r.paper = .5f, r.mood = .55f; });
@@ -300,6 +300,22 @@ QImage piece(const Part& part, const Pose& q, const DrawingPtr& d, const QTransf
         return {};
     if (Bending::isBent(part.bend, q))
         return Bending::draw(*d, Bending::mesh(*d, part.bend, q), to, within, at);
+    if (part.repeat != Part::Once) { // without an end: fills everything that can be seen
+        QImage i(within.size(), QImage::Format_ARGB32_Premultiplied);
+        if (i.isNull())
+            return {};
+        i.fill(Qt::transparent);
+        Part one = part;
+        one.drawings = {d};
+        Pose whole = q;
+        whole.drawing = 0;
+        whole.opacity = 1;
+        QPainter p(&i);
+        p.translate(-within.topLeft());
+        drawOne(p, one, whole, to);
+        *at = within.topLeft();
+        return i;
+    }
     const QRect r = to.mapRect(QRectF(d->rect())).toAlignedRect().adjusted(-1, -1, 1, 1) & within;
     if (r.isEmpty())
         return {};
@@ -321,8 +337,10 @@ QImage piece(const Part& part, const Pose& q, const DrawingPtr& d, const QTransf
 }
 QRectF area(const Part& part, const Pose& q, const Drawing& d, const QTransform& to) // where it is, without drawing it
 {
-    if (!Bending::isBent(part.bend, q))
-        return to.mapRect(QRectF(d.rect()));
+    if (!Bending::isBent(part.bend, q)) {
+        const QRectF r = to.mapRect(QRectF(d.rect()));
+        return part.repeat == Part::Once ? r : r.adjusted(-1e5, 0, 1e5, 0);
+    }
     const Bending::Mesh m = Bending::mesh(d, part.bend, q);
     return to.map(QPolygonF(m.dst)).boundingRect();
 }
@@ -334,6 +352,7 @@ struct Item {
     Part::Shape shape = Part::ShapeRound;
     bool figure = false, back = false, feature = false, head = false, hair = false, leg = false, foot = false;
     QString group, volume;
+    float far = 0;   // backgrounds: 1 = the last one, 0 = right behind the figures
     float extra = 0; // the part's own setting for its shadow
 };
 int topOf(const Scene& s, int i)
@@ -385,6 +404,12 @@ QList<Item> sortOut(const Scene& s, const QSize& size)
         else if (it.leg)
             it.volume = it.group + "/leg" + r.right(2);
     }
+    int behind = 0, count = 0;
+    for (const Item& it : std::as_const(l))
+        count += it.back && it.shape != Part::ShapeSky;
+    for (Item& it : l)
+        if (it.back && it.shape != Part::ShapeSky)
+            it.far = float(++behind) / count;
     return l;
 }
 
@@ -458,7 +483,6 @@ void shadeRows(Job& j, const Setup& s, int from, int to)
     const float extra = it.extra;
     const float start = edge + extra * .6f;
     const float seconds = start - .46f;
-    const float bottom = float(s.toPicture.map(QPointF(j.raw.r.x(), j.raw.r.bottom())).y() / s.pictureHeight);
     const V3 paperWhite{.985f, .965f, .92f};
     for (int y = from; y < to; ++y) {
         auto* out = reinterpret_cast<QRgb*>(j.out.scanLine(y));
@@ -508,13 +532,14 @@ void shadeRows(Job& j, const Setup& s, int from, int to)
             V3 c;
             if (sky && k.mode != Silhouette && k.mode != Paper && k.mode != Pencil && k.mode != Manga && k.mode != Noir && k.mode != Rubber && k.mode != Modern) {
                 f = colorful(f, colors);
-                const V3 top = mix(colorful(f, 1.3f) * .8f, s.mood.top, s.mood.sky * much), low = mix(mix(f, {1, 1, 1}, .62f), s.mood.low, s.mood.sky * much);
+                const float taken = s.mood.sky * std::min(1.f, much * 1.8f); // (the sky says what time it is)
+                const V3 top = mix(colorful(f, 2.1f) * .86f, s.mood.top, taken), low = mix(mix(f, {1, 1, 1}, .62f), s.mood.low, taken);
                 if (cloud)
                     c = mix(f * light, mix(low, top, .35f), (k.mode == Cel ? .32f : .16f) * ramp(.12f, .55f, y / onPart));
                 else if (k.mode == Flat)
-                    c = mix(f * light, mix(top, low, high), s.mood.sky * much);
+                    c = mix(f * light, mix(top, low, high), taken);
                 else if (k.mode == Comic)
-                    c = mix(mix(low, {.99f, .94f, .76f}, .5f), mix(top, f, .5f), dots(px, py, 11 * U, 1.1f * ramp(.95f, .0f, high)));
+                    c = mix(mix(low, {.99f, .94f, .76f}, .5f), mix(top, f, .5f), dots(px, py, 11 * U, 1.0f * ramp(.8f, -.15f, high)));
                 else
                     c = mix(top, low, ramp(0, .72f, high));
                 if (k.mode == Wash) {
@@ -550,11 +575,11 @@ void shadeRows(Job& j, const Setup& s, int from, int to)
                 }
                 case Manga: {
                     const float v = ramp(.02f, .98f, lum(f));
-                    float tone = v > .74f ? 0 : v > .5f ? .16f : v > .3f ? .34f : .55f;
+                    float tone = v > .74f ? 0 : v > .5f ? .16f : v > .3f ? .30f : .42f;
                     if (sky)
-                        tone = cloud ? 0 : .42f * ramp(.75f, 0, high);
+                        tone = cloud ? 0 : .34f * ramp(.62f, 0, high);
                     if (it.back)
-                        tone *= .7f;
+                        tone *= .62f;
                     if (!it.feature)
                         tone += .24f * sh;
                     if (v < .16f || it.feature)
@@ -566,7 +591,7 @@ void shadeRows(Job& j, const Setup& s, int from, int to)
                     break;
                 }
                 case Rubber: {
-                    float v = .10f + .84f * ramp(.0f, .95f, lum(f));
+                    float v = .09f + .87f * ramp(-.08f, .84f, lum(f));
                     if (sky)
                         v = cloud ? .93f : .62f + .2f * high;
                     v *= 1 - .22f * shadowPower * ramp(.35f, 1, round) * (it.feature ? 0 : 1);
@@ -604,7 +629,7 @@ void shadeRows(Job& j, const Setup& s, int from, int to)
                         break;
                     }
                     const float v = lum(f);
-                    float tone = (it.back ? .22f : .34f) * (1 - v);
+                    float tone = (it.back ? .26f : .62f) * (1 - v);
                     if (sky)
                         tone = cloud ? 0 : .16f * ramp(.8f, 0, high);
                     c = mix(white, f, .07f * float(s.style.color));
@@ -670,8 +695,8 @@ void shadeRows(Job& j, const Setup& s, int from, int to)
                         c = lum(f) > .78f ? mix(low, {1, 1, 1}, .3f) : V3{.05f, .04f, .08f};
                     else {
                         c = V3{.045f, .035f, .075f};
-                        if (it.back) // far away = paler
-                            c = mix(c, low * .62f, .12f + .5f * clamp01(1.25f - 1.45f * bottom));
+                        if (it.back) // farther behind = paler
+                            c = mix(c, mix(low, top, .25f) * .8f, .12f + .62f * it.far);
                         else
                             c = c + V3{.02f, .02f, .03f} * (lum(f) * 2);
                         c = mix(c, low, rim * .75f);
@@ -890,6 +915,8 @@ QString of(const Scene& s, int part)
         const QString& own = s.parts[i].style;
         if (own == "none")
             return {};
+        if (own == "scene")
+            break;
         if (!own.isEmpty() && find(own))
             return own;
     }
@@ -1144,7 +1171,7 @@ void draw(QPainter& p, const Scene& s, int frame, const QSize& size, const Rende
         for (int i : std::as_const(g.parts)) {
             const Part& q = s.parts[i];
             const Item& it = items[i];
-            d << i << drawn(i)->id << now.to[i] << QString(it.look->id) << int(it.shape) << it.figure << it.back << it.volume << q.role << q.shade;
+            d << i << drawn(i)->id << now.to[i] << QString(it.look->id) << int(it.shape) << it.figure << it.back << it.far << it.volume << q.role << q.shade << int(q.repeat);
             if (q.bend.any()) {
                 d << now.pose[i].bend << q.bend.points << q.bend.stiff << int(q.bend.kind) << q.bend.parents;
                 for (const Envelope& e : q.bend.around)
@@ -1321,7 +1348,8 @@ void draw(QPainter& p, const Scene& s, int frame, const QSize& size, const Rende
                 i.fill(Qt::transparent);
                 QPainter q(&i);
                 q.setRenderHint(QPainter::Antialiasing);
-                const V3 d = mix({.22f, .12f, .26f}, set.mood.shadow * .4f, look->mood);
+                const bool gray = look->mode == Noir || look->mode == Manga || look->mode == Rubber || look->mode == Pencil;
+                const V3 d = gray ? V3{.1f, .1f, .1f} : mix({.22f, .12f, .26f}, set.mood.shadow * .4f, look->mood);
                 q.setPen(Qt::NoPen);
                 q.setBrush(QColor::fromRgbF(clamp01(d.r), clamp01(d.g), clamp01(d.b), float(std::min(1.0, .46 * look->ground * s.style.shadow))));
                 q.drawEllipse(e.translated(-r.topLeft()));

@@ -936,6 +936,8 @@ static QByteArray psd(int depth, bool packed)
     return o;
 }
 
+QByteArray layeredFile() { return psd(8, true); }
+
 static void layered()
 {
     for (auto [depth, packed] : {std::pair{8, false}, {8, true}, {16, false}}) {
@@ -1441,6 +1443,8 @@ int main(int argc, char** argv)
     run("video", [&] { video(dir.path()); });
     run("window", [&] { window(dir.path(), shots); });
     run("cartoon", [&] { cartoon(dir.path(), shots); });
+    run("style", [&] { style(dir.path(), shots); });
+    run("scene", [&] { scene(dir.path(), shots); });
     run("studio", [&] { studio(dir.path(), shots); });
     if (only.contains("speed"))
         speed(dir.path());

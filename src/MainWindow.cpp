@@ -6,7 +6,10 @@
 #include "Lips.h"
 #include "Panels.h"
 #include "ProjectFile.h"
+#include "ScenePanel.h"
 #include "SoundPanel.h"
+#include "Style.h"
+#include "StylePanel.h"
 #include "Starter.h"
 #include "Theme.h"
 #include "Timeline.h"
@@ -48,7 +51,7 @@
 using namespace Asp;
 
 namespace {
-constexpr int kLayoutVersion = 3; // raise it when panels change: saved arrangements from before are then left alone
+constexpr int kLayoutVersion = 5; // raise it when panels change: saved arrangements from before are then left alone
 const QStringList kSounds{"wav", "mp3", "ogg", "oga", "opus", "flac", "m4a", "aac", "wma", "aif", "aiff", "mp4", "mov", "mkv", "webm", "avi"};
 bool isSound(const QString& file) { return kSounds.contains(QFileInfo(file).suffix().toLower()); }
 const char* const kPictures = "Pictures (*.png *.jpg *.jpeg *.webp *.bmp *.psd *.psb)";
@@ -187,6 +190,7 @@ MainWindow::MainWindow(const QString& recoveryRoot) : m_doc(new Document(this)),
     connect(m_timeline, &Timeline::menuWanted, this, [this](const QPoint& at, bool) { m_poseMenu->popup(at); });
     connect(m_timeline, &Timeline::soundWanted, this, [this] { raise("sound"); });
     connect(m_timeline, &Timeline::boardWanted, this, [this] { raise("character"); });
+    connectScene();
     connect(m_character, &CharacterPanel::say, this, &MainWindow::say);
     connect(m_doc, &Document::frameChanged, this, &MainWindow::hearFrame);
     m_again.setSingleShot(true);
@@ -410,6 +414,8 @@ void MainWindow::makeActions()
     add("delete", "D&elete Part", "minus", {QKeySequence("Delete")}, [this] {
         if (m_doc->sound())
             return m_actions.value("sound-delete")->trigger();
+        if (m_doc->cameraSelected())
+            return m_camera->remove();
         const int i = m_doc->selected();
         if (i < 0 || m_doc->part()->locked)
             return;
@@ -432,8 +438,17 @@ void MainWindow::makeActions()
     add("forward", "Bring &Forward", {}, {QKeySequence("Ctrl+]")}, [shift] { shift(-1); });
     add("backward", "Send &Backward", {}, {QKeySequence("Ctrl+[")}, [shift] { shift(1); });
     // Animation
-    add("pose-add", "&Add Pose Here", "key", {QKeySequence("F6")}, [this] { editPose("Add Pose", {}, [](Asp::Pose&) {}); });
+    add("pose-add", "&Add Pose Here", "key", {QKeySequence("F6")}, [this] {
+        if (m_doc->cameraSelected())
+            return editScene("Add Camera Position", [this](Project& p) {
+                p.scenes[0].camera.keyForEdit(m_doc->frame());
+                return true;
+            });
+        editPose("Add Pose", {}, [](Asp::Pose&) {});
+    });
     add("pose-remove", "&Remove Pose", {}, {QKeySequence("Shift+F6")}, [this] {
+        if (m_doc->cameraSelected())
+            return m_camera->remove();
         const int i = m_doc->selected();
         if (i >= 0 && !m_doc->part()->locked)
             editScene("Remove Pose", [&](Project& p) { return p.scenes[0].parts[i].removePose(m_doc->frame()); });
@@ -484,6 +499,7 @@ void MainWindow::makeActions()
                     for (Asp::Pose& q : part.poses)
                         q.pos += by;
             p.size = d.size();
+            p.scenes[0].camera.middle = QPointF(p.size.width(), p.size.height()) / 2;
             return true;
         });
         m_canvas->fit();
@@ -500,6 +516,8 @@ void MainWindow::makeActions()
 
     makeCharacterActions();
     makeSoundActions();
+    makeSceneActions();
+    makeStyleActions();
     m_tools = new QActionGroup(this);
     const struct {
         const char *id, *name, *icon, *key;
@@ -507,6 +525,7 @@ void MainWindow::makeActions()
     } tools[] = {{"tool-pose", "Pose: move, turn and resize a part", "pose", "V", Canvas::Pose},
                  {"tool-pivot", "Turning point: the spot a part turns around", "pivot", "P", Canvas::Pivot},
                  {"tool-reach", "Pull: drag a hand or foot and the limb follows", "reach", "R", Canvas::Reach},
+                 {"tool-camera", "Camera: move, zoom and tilt what the picture shows", "camera", "M", Canvas::Camera},
                  {"tool-bend", "Bend: grid, pins or bones", "bend", "D", Canvas::Bend},
                  {"tool-cut", "Cut out: draw around a piece to make it a part of its own", "cut", "C", Canvas::Cut},
                  {"tool-brush", "Brush", "brush", "B", Canvas::Brush},
@@ -538,7 +557,8 @@ void MainWindow::makeCharacterActions()
         int n = 1;
         for (const Part& p : m_doc->scene().parts)
             n += p.name.startsWith("Drawing ");
-        const Part fresh = m_doc->project().drawingPart(QString("Drawing %1").arg(n), m_canvas->settings.detail);
+        Part fresh = m_doc->project().drawingPart(QString("Drawing %1").arg(n), m_canvas->settings.detail);
+        m_doc->scene().toView(&fresh, m_doc->frame());
         editScene("New Drawing", [&](Project& p) {
             p.scenes[0].parts.prepend(fresh);
             return true;
@@ -747,7 +767,7 @@ int MainWindow::newMouth(Scene* s) const
     q.sx = q.sy = size.height() / 900.0;
     if (head >= 0 && s->parts[head].drawing(f)) { // in the lower half of the face, as wide as a mouth is
         const QRectF box = s->parts[head].drawing(f)->rect();
-        const QTransform to = s->transform(head, f);
+        const QTransform to = s->stand(f, true, true, false).to[head];
         q.pos = to.map(QPointF(box.center().x(), box.top() + box.height() * 0.74));
         q.sx = q.sy = QLineF(to.map(box.topLeft()), to.map(box.topRight())).length() * 0.3 / 100;
     }
@@ -834,6 +854,7 @@ void MainWindow::makeSoundActions()
         QString id;
         editScene("Practice Character", [&](Project& p) {
             id = Starter::addCharacter(&p, {p.size.width() / 2.0, p.size.height() * 0.95}, p.size.height() * 0.85);
+            p.scenes[0].toView(&p.scenes[0].parts[p.scenes[0].indexOf(id)], m_doc->frame());
             return true;
         });
         m_doc->select(id);
@@ -1080,7 +1101,7 @@ void MainWindow::makeMenus()
     });
     fill(file, {"-", "save", "save-as", "-", "import", "sound-import", "export", "-", "exit"});
     fill(menuBar()->addMenu("&Edit"), {"undo", "redo", "-", "copy", "paste", "-", "choose-all", "choose-none", "-", "duplicate", "delete"});
-    fill(menuBar()->addMenu("&View"), {"zoom-in", "zoom-out", "zoom-fit", "zoom-100", "-", "onion", "-", "theme", "intro"});
+    fill(menuBar()->addMenu("&View"), {"zoom-in", "zoom-out", "zoom-fit", "zoom-100", "-", "onion", "style-show", "-", "theme", "intro"});
     fill(menuBar()->addMenu("&Play"), {"play", "loop", "sound-scrub", "-", "first", "prev", "next", "last", "-", "loop-start", "loop-stop", "loop-all"});
     m_attach = new QMenu("&Attach To", this);
     connect(m_attach, &QMenu::aboutToShow, this, [this] {
@@ -1102,6 +1123,7 @@ void MainWindow::makeMenus()
         if (m_attach->isEmpty())
             m_attach->addAction("There is no other part")->setEnabled(false);
     });
+    fill(menuBar()->addMenu("&Scene"), {"background-new", "background-practice", "-", "tool-camera", "camera-left", "camera-right", "camera-in", "camera-out", "-", "lock-others", "unlock-all", "show-all", "-", "style-panel", "style-leave", "style-park"});
     QMenu* part = menuBar()->addMenu("P&art");
     fill(part, {"new-part", "import", "-", "rename", "duplicate", "delete", "-"});
     part->addMenu(m_attach);
@@ -1406,6 +1428,7 @@ QWidget* MainWindow::makeToolOptions()
     pin->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     page("Pull", {check("The hand or foot keeps its angle", &set.keepAngle), check("Bend to the other side", &set.other), pin,
                   muted("Drag a hand or foot and the arm or leg follows. A pinned foot stays on its spot while you move the body.")});
+    m_options->addWidget(m_camera = new CameraPanel(m_doc));
     for (int i = 0; i < m_options->count(); ++i) {
         QWidget* w = m_options->widget(i);
         m_options->removeWidget(w);
@@ -1838,13 +1861,16 @@ void MainWindow::makePanels()
     dock("character", "Character", scrolled(m_character));
     m_sound = new SoundPanel(m_doc, command);
     dock("sound", "Sound", scrolled(m_sound));
+    m_scene = new ScenePanel(m_doc, command);
+    dock("scene", "Scene", scrolled(m_scene));
+    dock("style", "Style", scrolled(m_style = new StylePanel(m_doc)));
 }
 
 void MainWindow::layout(bool drawing)
 {
     setCorner(Qt::BottomRightCorner, Qt::BottomDockWidgetArea);
     setCorner(Qt::BottomLeftCorner, Qt::BottomDockWidgetArea);
-    QDockWidget *options = m_docks[0], *pose = m_docks[1], *time = m_docks[2], *drawings = m_docks[3], *color = m_docks[4], *character = m_docks[5], *sound = m_docks[6];
+    QDockWidget *options = m_docks[0], *pose = m_docks[1], *time = m_docks[2], *drawings = m_docks[3], *color = m_docks[4], *character = m_docks[5], *sound = m_docks[6], *scene = m_docks[7], *style = m_docks[8];
     for (QDockWidget* d : m_docks) {
         d->setFloating(false);
         removeDockWidget(d);
@@ -1852,10 +1878,15 @@ void MainWindow::layout(bool drawing)
     addDockWidget(Qt::RightDockWidgetArea, options);
     addDockWidget(Qt::RightDockWidgetArea, pose);
     addDockWidget(Qt::BottomDockWidgetArea, time);
+    const bool wide = (m_shown ? width() : screen()->availableSize().width()) >= 1500; // on a small screen it stands behind the pose
+    addDockWidget(wide ? Qt::LeftDockWidgetArea : Qt::RightDockWidgetArea, scene);
     tabifyDockWidget(options, character);
     tabifyDockWidget(character, sound);
+    tabifyDockWidget(sound, style);
     tabifyDockWidget(pose, drawings);
     tabifyDockWidget(drawings, color);
+    if (!wide)
+        tabifyDockWidget(color, scene);
     for (QDockWidget* d : m_docks)
         d->show();
     (drawing ? drawings : pose)->raise();
@@ -1864,6 +1895,8 @@ void MainWindow::layout(bool drawing)
     auto sizes = [=] {
         resizeDocks({time}, {std::clamp(height() * 3 / 10, 180, 340)}, Qt::Vertical);
         resizeDocks({options, pose}, {320, 320}, Qt::Horizontal);
+        if (wide)
+            resizeDocks({scene}, {236}, Qt::Horizontal);
         resizeDocks({options, pose}, {400, 330}, Qt::Vertical);
         (drawing ? drawings : pose)->raise();
         options->raise();
@@ -1932,6 +1965,12 @@ void MainWindow::refreshState()
         m_actions.value(id)->setEnabled(free);
     if (clip)
         m_actions.value("delete")->setEnabled(true);
+    if (m_doc->cameraSelected()) {
+        m_actions.value("pose-add")->setEnabled(true);
+        m_actions.value("delete")->setEnabled(s.camera.hasKey(m_doc->frame()));
+    }
+    m_actions.value("style-leave")->setEnabled(part && Asp::Styles::used(s));
+    m_actions.value("style-leave")->setText(part && Asp::Styles::of(s, m_doc->selected()).isEmpty() ? "Draw in the St&yle" : "Leave Out of the St&yle");
     m_actions.value("paste")->setEnabled(!m_copied.isEmpty());
     m_actions.value("detach")->setEnabled(free && !part->parent.isEmpty());
     m_actions.value("select-up")->setEnabled(part && !part->parent.isEmpty());
@@ -1961,8 +2000,12 @@ void MainWindow::refreshFrame()
     m_filling = false;
     m_zoomText->setText(QString::number(std::lround(m_canvas->zoom() * devicePixelRatioF() * 100)) + "%");
     const Part* part = m_doc->part();
-    m_where->setText((part ? part->name + "   " : QString()) + QString("Frame %1").arg(m_doc->frame()));
+    m_where->setText((part ? part->name + "   " : m_doc->cameraSelected() ? QString("Camera   ") : QString()) + QString("Frame %1").arg(m_doc->frame()));
     m_actions.value("pose-remove")->setEnabled(part && !part->locked && part->poses.size() > 1 && part->hasPose(m_doc->frame()));
+    if (m_doc->cameraSelected()) {
+        m_actions.value("pose-remove")->setEnabled(m_doc->scene().camera.hasKey(m_doc->frame()));
+        m_actions.value("delete")->setEnabled(m_doc->scene().camera.hasKey(m_doc->frame()));
+    }
     QString hint;
     m_actions.value("repeat")->setEnabled(part && m_doc->rangeFrom() > 0);
     m_actions.value("choose-none")->setEnabled(m_doc->rangeFrom() > 0);
@@ -1970,8 +2013,10 @@ void MainWindow::refreshFrame()
         hint = m_said;
     else if (m_play.isActive())
         hint = "Playing. Press the space bar to stop.";
+    else if (m_canvas->tool() == Canvas::Camera)
+        hint = "Drag to move the camera. Shift and up or down zooms, Ctrl tilts.";
     else if (part && part->locked)
-        hint = "This part is locked. Click its lock in the timeline to change it.";
+        hint = "This is locked. Click its lock in the Scene panel to change it.";
     else if (part && part->hidden)
         hint = "This part is hidden. Click its eye in the timeline to show it.";
     else if (part && m_canvas->tool() == Canvas::Pose)
@@ -2063,6 +2108,9 @@ void MainWindow::setPlaying(bool on)
     m_drawings->setPaused(on);
     m_character->setPaused(on);
     m_sound->setPaused(on);
+    m_scene->setPaused(on);
+    m_style->setPaused(on);
+    m_camera->setPaused(on);
     m_canvas->setPlaying(on);
     if (!on) {
         m_drawings->refresh();
@@ -2142,6 +2190,8 @@ int MainWindow::importLayers(const QString& file, bool ask)
         return 0;
     editScene("Import Layers", [&](Project& p) {
         p.scenes[0].parts = parts + p.scenes[0].parts;
+        for (int i = 0; i < parts.size(); ++i)
+            p.scenes[0].toView(&p.scenes[0].parts[i], m_doc->frame());
         return true;
     });
     m_doc->select(parts.first().id);
@@ -2222,6 +2272,7 @@ int MainWindow::importPictures(const QStringList& all)
         q.pos = {next.size.width() / 2.0, next.size.height() / 2.0};
         q.sx = q.sy = std::min({1.0, double(next.size.width()) / d->image.width(), double(next.size.height()) / d->image.height()}); // too large ones are made to fit
         p.poses = {q};
+        s.toView(&p, m_doc->frame());
         s.parts.prepend(p);
         last = p.id;
         ++count;
