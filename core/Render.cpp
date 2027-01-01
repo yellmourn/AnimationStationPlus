@@ -1,6 +1,7 @@
 #include "Render.h"
 
 #include "Bend.h"
+#include "Style.h"
 
 #include <QCache>
 #include <QPainter>
@@ -131,8 +132,27 @@ QList<Ghost> ghosts(const Scene& s, const Stand& now, int part, int frame, int b
     return out;
 }
 
+void drawOne(QPainter& p, const Part& part, const Pose& q, const QTransform& to, bool plain)
+{
+    drawAny(p, part, q, to, 1, plain);
+}
+
+void drawGhosts(QPainter& p, const Scene& s, const Stand& now, int i, int frame, const RenderOptions& o)
+{
+    const Part& part = s.parts[i];
+    if (!part.onion || (o.onionBefore <= 0 && o.onionAfter <= 0))
+        return;
+    for (const Ghost& g : ghosts(s, now, i, frame, o.onionBefore, o.onionAfter)) {
+        const DrawingPtr d = part.drawings.value(g.pose.drawing);
+        const QTransform aside = d && !o.traced.isEmpty() ? o.traced.value(part.id + '/' + d->id) : QTransform();
+        drawAny(p, part, g.pose, g.to * aside, g.strength, part.id == o.plain, g.before ? QColor(0x2f, 0xb8, 0x6a) : QColor(0xe5, 0x48, 0x4d));
+    }
+}
+
 void drawFrame(QPainter& p, const Scene& s, int frame, const QSize& size, const RenderOptions& o)
 {
+    if (o.styled && o.which == RenderOptions::All && Styles::used(s))
+        return Styles::draw(p, s, frame, size, o);
     if (o.background && o.which != RenderOptions::Above)
         p.fillRect(QRect(QPoint(0, 0), size), s.background);
     const Stand now = s.stand(frame);
@@ -147,14 +167,9 @@ void drawFrame(QPainter& p, const Scene& s, int frame, const QSize& size, const 
         if (part.hidden || (!o.only.isEmpty() && !o.only.contains(part.id)))
             continue;
         const bool plain = part.id == o.plain;
-        if (part.onion && (o.onionBefore > 0 || o.onionAfter > 0))
-            for (const Ghost& g : ghosts(s, now, i, frame, o.onionBefore, o.onionAfter)) {
-                const DrawingPtr d = part.drawings.value(g.pose.drawing);
-                const QTransform aside = d && !o.traced.isEmpty() ? o.traced.value(part.id + '/' + d->id) : QTransform();
-                drawAny(p, part, g.pose, g.to * aside, g.strength, plain, g.before ? QColor(0x2f, 0xb8, 0x6a) : QColor(0xe5, 0x48, 0x4d));
-            }
+        drawGhosts(p, s, now, i, frame, o);
         if (part.visible(frame) && !middle)
-            drawAny(p, part, now.pose[i], now.to[i], 1, plain);
+            drawOne(p, part, now.pose[i], now.to[i], plain);
     }
 }
 

@@ -118,6 +118,11 @@ struct Part {
     QPointF pivot;         // turning point, in pixels of the drawing
     double distance = 0;   // from the camera (later)
     bool hidden = false, locked = false, onion = true;
+    // In a scene with a style (see Style.h)
+    enum Shape { ShapeAuto, ShapeRound, ShapeFlat, ShapeSky };
+    Shape shape = ShapeAuto; // round = gets shadows like a ball; flat = a wall, a path; sky = colors run from top to bottom
+    QString style;           // "" = like the part it hangs on, or the scene; "none" = as drawn; else a style of its own
+    double shade = 0;        // -1 = no shadow on it, 0 = as the light says, 1 = almost all of it in shadow
     bool pivotSet = true;    // false = a new drawing, whose turning point stays in its middle
     int first = 1, last = 0; // frames it is on screen; last 0 = to the end
     int loopFrom = 0, loopTo = 0; // these frames repeat to the end by themselves; loopTo 0 = no
@@ -222,6 +227,16 @@ struct Stand {
     QList<QTransform> to;    // from a part's drawings to the picture (its bend comes before that)
 };
 
+// How a whole scene is drawn, see Style.h.
+struct SceneStyle {
+    QString id;              // "" = as drawn
+    QString time = "day";
+    bool ownLight = false;   // the light comes from `angle` instead of where it comes from at that time of day
+    double angle = 130;      // degrees: 0 = from the right, 90 = from above
+    double shadow = 1, line = 1, color = 1, glow = 1, texture = 1; // how strong, 0 to 2
+    bool ground = true;      // figures throw a shadow on the ground
+};
+
 struct Rate;
 struct Scene {
     QString id, name;
@@ -234,6 +249,7 @@ struct Scene {
     QList<Helper> helpers;
     QStringList outfits;   // names; the first is how the character was made
     QString outfit;        // worn now
+    SceneStyle style;
 
     int indexOf(const QString& partId) const;
     int parentOf(int part) const { return parts[part].parent.isEmpty() ? -1 : indexOf(parts[part].parent); }
