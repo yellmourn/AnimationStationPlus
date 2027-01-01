@@ -85,7 +85,7 @@ Movement take(const Scene& s, int root, int from, int to, const Rate& r, const Q
         const QList<Pose> strip = p.strip(from, to);
         const Pose a = strip.first();
         const double k = unit(s, i, from) / m.size;
-        Movement::Track t{i == root && p.role.isEmpty() ? QString("body") : p.role, p.name, {}, false};
+        Movement::Track t{p.kind == Part::Base ? QString("base") : i == root && p.role.isEmpty() ? QString("body") : p.role, p.name, {}, false};
         bool any = false;
         for (Pose q : strip) {
             q.pos = (q.pos - a.pos) * k;
@@ -146,6 +146,8 @@ int use(Scene* s, const Movement& m, int part, int frame, const Rate& r, double 
         for (int k : s->family(root))
             if (i < 0 && !t.name.isEmpty() && s->parts[k].name.compare(t.name, Qt::CaseInsensitive) == 0)
                 i = k;
+        if (t.role == "base") // the whole character
+            i = s->parts[root].kind == Part::Base ? root : Character::bodyOf(*s, root);
         if (i < 0 && t.role == "body")
             i = root;
         if (i < 0 || s->parts[i].locked || moved.contains(i) || t.steps.isEmpty())

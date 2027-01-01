@@ -16,7 +16,9 @@ QString guessRole(const QString& partName);
 // Gives parts without a role the one their name tells; of two arms without a side the left one in the picture gets "left".
 int guessRoles(Scene* s, int root);
 int rootOf(const Scene& s, int part);                                // the topmost part it is attached to
-int find(const Scene& s, int root, const QString& role);             // in the family of root, -1 = none
+int bodyOf(const Scene& s, int part);                                // what walks and breathes: the root, or the body above the base of a character
+int pictureOf(const Scene& s, int part);                             // the picture on a bone; a picture itself; -1 = none
+int find(const Scene& s, int root, const QString& role);             // in the family of root, bones first, -1 = none
 QPointF farEnd(const Part& p);                                       // the point of its picture farthest from its turning point
 
 // ---- On top of the poses (called by Scene::stand)

@@ -49,6 +49,9 @@ void put(Control* c, const Look& l)
 
 bool makeTurn(Scene* s, int root, int frame, QString* error)
 {
+    root = pictureOf(*s, root);
+    if (root < 0)
+        return fail(error, "There is no picture on this bone yet.");
     const Part& head = s->parts[root];
     const Stand st = s->stand(frame, false, false, false);
     const QRectF box = boxOf(head);
@@ -110,6 +113,8 @@ bool makeTurn(Scene* s, int root, int frame, QString* error)
 
 bool makeFaces(Scene* s, int root, int frame, QString* error)
 {
+    if (const int picture = pictureOf(*s, root); picture >= 0)
+        root = picture;
     const int mouth = find(*s, root, "mouth");
     QList<int> eyes, brows;
     for (const char* r : {"eye-l", "eye-r", "eyes"})

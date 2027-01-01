@@ -254,7 +254,7 @@ void Canvas::drawRig(QPainter& p)
             const Part& q = m_doc->scene().parts[i];
             if (s.pose[i].pin == Asp::Pose::Free || q.hidden)
                 continue;
-            const QPointF at = (s.to[i] * view()).map(Bending::map(q.bend, s.pose[i], Bending::grip(q)));
+            const QPointF at = (s.to[i] * view()).map(Bending::map(q.bend, s.pose[i], Bending::grip(m_doc->scene(), i)));
             p.drawPixmap(QPointF(at.x() - 9, at.y() - 18), Theme::pixmap("pin", 18, QColor("#e5484d"), devicePixelRatioF()));
         }
         if (m_tool == Reach && part && editable()) { // the limb

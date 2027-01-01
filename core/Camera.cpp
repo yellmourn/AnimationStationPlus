@@ -147,6 +147,7 @@ QString Background::add(Project* p, const QString& name, const QList<Layer>& lay
 {
     Scene& s = p->scenes[0];
     Part base = p->drawingPart(name, 1);
+    base.kind = Part::Base;
     base.role = kRole;
     base.locked = locked;
     base.pivotSet = true;

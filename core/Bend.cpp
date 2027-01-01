@@ -3,6 +3,8 @@
 #include <QLineF>
 #include <QVarLengthArray>
 
+#include <optional>
+
 #include <algorithm>
 #include <cmath>
 
@@ -39,25 +41,39 @@ bool under(const Bend& b, int i, int of) // does bone i grow from bone `of` (or 
 // Every bone turns what belongs to it around the joint it starts from, the outermost first. Close to the joint a point
 // belongs partly to both sides: its share goes evenly with the direction it lies in, so the inside of an elbow doesn't fold
 // over and the outside doesn't collapse.
-QPointF bones(const Bend& b, const Pose& p, const QPointF& at)
-{
-    const int n = int(b.points.size());
-    QPointF q = at;
-    QVarLengthArray<double, 32> dist(n);
-    bool counted = false;
-    for (int i = n - 1; i > 0; --i) {
-        const double angle = p.bent(i).x();
-        if (angle == 0)
-            continue;
-        if (!counted) {
-            for (int k = 1; k < n; ++k)
-                dist[k] = toSegment(at, b.points[b.parents[k]], b.points[k]);
-            counted = true;
+struct Near { // how near a spot is to every bone, in widths of its shape, and whether that shape lets it go along (1 = yes)
+    QVarLengthArray<double, 32> dist, in;
+    Near(const Bend& b, const QPointF& at) : dist(b.points.size()), in(b.points.size())
+    {
+        const bool shaped = b.around.size() == b.points.size();
+        for (int k = 1; k < b.points.size(); ++k) {
+            const QPointF a = b.points[b.parents[k]], d = b.points[k] - a, v = at - a;
+            dist[k] = toSegment(at, a, b.points[k]);
+            in[k] = 1;
+            if (!shaped)
+                continue;
+            const Envelope& e = b.around[k];
+            const double len = length(d), t = len > 0 ? std::clamp(QPointF::dotProduct(v, d) / (len * len), 0.0, 1.0) : 0;
+            // 1 = beside it on the right, -1 = on the left; past its ends one side goes over into the other
+            const double side = dist[k] > 1e-9 && len > 0 ? std::clamp((d.x() * v.y() - d.y() * v.x()) / len / dist[k], -1.0, 1.0) : 0;
+            const double left = e.left[0] + (e.left[1] - e.left[0]) * t, right = e.right[0] + (e.right[1] - e.right[0]) * t;
+            const double wide = left + (right - left) * (side + 1) / 2, u = dist[k] / std::max(wide, 1e-3);
+            if (e.only) {
+                const double x = std::clamp((1.35 - u) / 0.35, 0.0, 1.0);
+                in[k] = x * x * (3 - 2 * x);
+            }
+            dist[k] = in[k] > 1e-6 ? std::min(1e20, u / in[k]) : 1e20;
         }
-        double own = 1e30, other = 1e30;
-        for (int k = 1; k < n; ++k) {
-            double& d = under(b, k, i) ? own : other;
+    }
+    double share(const Bend& b, int i) const // how much of the turn of bone i a spot takes part in
+    {
+        double own = 1e30, other = 1e30, inside = 0;
+        for (int k = 1; k < b.points.size(); ++k) {
+            const bool mine = under(b, k, i);
+            double& d = mine ? own : other;
             d = std::min(d, dist[k]);
+            if (mine)
+                inside = std::max(inside, in[k]);
         }
         double share = 1;
         if (other < 1e29) {
@@ -68,7 +84,21 @@ QPointF bones(const Bend& b, const Pose& p, const QPointF& at)
             share = std::clamp((share - 0.5) * (1 + (b.stiff - 1) / 2) + 0.5, 0.0, 1.0);
             share *= share * (3 - 2 * share); // (no crease where it begins to bend)
         }
-        q = turned(q, b.points[b.parents[i]], angle * share);
+        return share * inside;
+    }
+};
+
+QPointF bones(const Bend& b, const Pose& p, const QPointF& at)
+{
+    QPointF q = at;
+    std::optional<Near> near;
+    for (int i = int(b.points.size()) - 1; i > 0; --i) {
+        const double angle = p.bent(i).x();
+        if (angle == 0)
+            continue;
+        if (!near)
+            near.emplace(b, at);
+        q = turned(q, b.points[b.parents[i]], angle * near->share(b, i));
     }
     return q;
 }
@@ -297,6 +327,8 @@ int addPoint(Part* part, const QPointF& rest, int parent)
         for (Pose& p : part->poses)
             if (p.bend.size() > i)
                 p.bend.resize(i);
+    if (!b.around.isEmpty())
+        b.around.append(b.around.last());
     b.points.append(rest);
     if (b.kind == Bend::Bones)
         b.parents.append(i == 0 ? -1 : std::clamp(parent, 0, i - 1));
@@ -313,6 +345,8 @@ void removePoint(Part* part, int at)
     for (int k = int(gone.size()) - 1; k >= 0; --k) {
         const int i = gone[k];
         b.points.removeAt(i);
+        if (i < b.around.size())
+            b.around.removeAt(i);
         if (b.kind == Bend::Bones) {
             b.parents.removeAt(i);
             for (int& p : b.parents)
@@ -473,7 +507,199 @@ QImage draw(const Drawing& d, const Mesh& m, const QTransform& to, const QRect& 
     return out;
 }
 
-QPointF grip(const Part& p) { return p.bend.kind == Bend::Bones && p.bend.points.size() > 2 ? p.bend.points.last() : p.pivot; }
+QList<double> shares(const Bend& b, const QPointF& at)
+{
+    const int n = int(b.points.size());
+    QList<double> w(n, 0.0);
+    if (b.kind != Bend::Bones || n < 2)
+        return QList<double>(std::max(1, n), 1.0);
+    const Near near(b, at);
+    w[0] = 1;
+    for (int i = 1; i < n; ++i) { // what a bone takes along, its children take from it
+        w[i] = near.share(b, i);
+        const int up = b.parents[i];
+        w[up] = std::max(0.0, w[up] - w[i]);
+    }
+    return w;
+}
+
+bool isHand(const Scene& s, int i)
+{
+    const Part& p = s.parts[i];
+    const auto above = givesWay(s, i);
+    if (above.size() < 2)
+        return false;
+    return above.size() == 2 || p.role.startsWith("hand") || p.role.startsWith("foot") || p.role == "head";
+}
+
+QList<int> givesWay(const Scene& s, int part)
+{
+    QList<int> out;
+    const int most = s.parts[part].pulls;
+    for (int i = s.parentOf(part), guard = 0; i >= 0 && guard < 256 && most >= 0; i = s.parentOf(i), ++guard) {
+        const Part& p = s.parts[i];
+        if (p.kind == Part::Base || (most > 0 && out.size() == most))
+            break;
+        int children = 0; // (pictures that only lie on a bone don't count)
+        for (const Part& c : s.parts)
+            children += c.parent == p.id && (p.kind != Part::Bone || c.kind == Part::Bone);
+        // Where a body begins: a bone with several others on it, or a picture with several on it that is attached to nothing
+        if (most == 0 && (p.kind == Part::Bone ? children > 1 : (s.parentOf(i) < 0 && children > 1) || out.size() == 2))
+            break;
+        out.append(i);
+    }
+    return out;
+}
+
+QPointF grip(const Scene& s, int i)
+{
+    const Part& p = s.parts[i];
+    if (p.kind == Part::Bone)
+        return isHand(s, i) ? p.pivot : p.tip;
+    return p.bend.kind == Bend::Bones && !p.bend.skin() && p.bend.points.size() > 2 ? p.bend.points.last() : p.pivot;
+}
+
+double median(QList<double> v)
+{
+    if (v.isEmpty())
+        return 0;
+    std::sort(v.begin(), v.end());
+    return v[v.size() / 2];
+}
+
+namespace {
+// A row of joints in a plane. Every length stays as it is; only the angles change, each within its limits.
+struct Arm {
+    QList<QPointF> at;                // the joints, the topmost first, and then the end that is pulled
+    QList<double> angle, low, high, sign; // degrees; sign -1 = this one turns the other way around (mirrored)
+    int count() const { return int(angle.size()); }
+    double reach() const
+    {
+        double d = 0;
+        for (int i = 0; i + 1 < at.size(); ++i)
+            d += length(at[i + 1] - at[i]);
+        return d;
+    }
+    double turn(int k, double by) // as far as it may; returns how far
+    {
+        const double to = std::clamp(angle[k] + by, low[k], high[k]), done = to - angle[k];
+        angle[k] = to;
+        for (int i = k + 1; i < at.size(); ++i)
+            at[i] = turned(at[i], at[k], done * sign[k]);
+        return done;
+    }
+    void toward(int k, const QPointF& from, const QPointF& to) { turn(k, shortWay(angleOf(to - at[k]) - angleOf(from - at[k])) * sign[k]); }
+
+    // Step by step: every joint turns a little, those that help most the most.
+    void creep(const QPointF& goal)
+    {
+        const double size = std::max(1e-6, reach());
+        Arm best = *this;
+        double least = length(goal - at.last());
+        for (int round = 0; round < 300 && least > size * 1e-5; ++round) {
+            QPointF e = goal - at.last();
+            if (length(e) > size / 4)
+                e *= size / 4 / length(e);
+            QVarLengthArray<bool, 16> stuck(count());
+            std::fill(stuck.begin(), stuck.end(), false);
+            QVarLengthArray<double, 16> by(count());
+            for (bool again = true; again;) {
+                again = false;
+                double a = size * size * 2e-4, b = 0, d = a;
+                for (int k = 0; k < count(); ++k)
+                    if (!stuck[k]) {
+                        const QPointF r = at.last() - at[k], j(-r.y(), r.x());
+                        a += j.x() * j.x();
+                        b += j.x() * j.y();
+                        d += j.y() * j.y();
+                    }
+                const double det = a * d - b * b;
+                const QPointF y((d * e.x() - b * e.y()) / det, (a * e.y() - b * e.x()) / det);
+                for (int k = 0; k < count() && !again; ++k) {
+                    const QPointF r = at.last() - at[k];
+                    by[k] = stuck[k] ? 0 : std::clamp((-r.y() * y.x() + r.x() * y.y()) * 180 / M_PI * sign[k], -20.0, 20.0);
+                    if (!stuck[k] && ((angle[k] >= high[k] - 1e-9 && by[k] > 0) || (angle[k] <= low[k] + 1e-9 && by[k] < 0)))
+                        stuck[k] = again = true; // at its end: the others do it
+                }
+            }
+            double moved = 0;
+            for (int k = count() - 1; k >= 0; --k)
+                moved += std::abs(turn(k, by[k]));
+            if (const double far = length(goal - at.last()); far < least) {
+                least = far;
+                best = *this;
+            }
+            if (moved < 1e-7)
+                break;
+        }
+        *this = best;
+    }
+
+    void pull(const QPointF& goal, bool other)
+    {
+        const int n = count();
+        if (n == 1)
+            return toward(0, at.last(), goal);
+        const double size = reach();
+        auto error = [&](const Arm& a) { return length(goal - a.at.last()); };
+        // Nothing gets longer: past its reach it points there, as straight as its joints allow.
+        const double far = length(goal - at[0]);
+        double longest = 0;
+        for (int i = 0; i + 1 < at.size(); ++i)
+            longest = std::max(longest, length(at[i + 1] - at[i]));
+        const double within = std::clamp(far, std::max(0.0, 2 * longest - size), size);
+        if (n == 2) {
+            auto solved = [&](bool flip) {
+                Arm a = *this;
+                const QPointF k = elbow(at[0], at[1], at[2], goal, flip);
+                a.toward(0, a.at[1], k);
+                a.toward(1, a.at[2], far > size ? k + (k - at[0]) : goal);
+                return a;
+            };
+            for (const bool flip : {other, !other}) {
+                const Arm a = solved(flip);
+                if (std::abs(error(a) - std::abs(far - within)) < size * 1e-4) {
+                    *this = a;
+                    return;
+                }
+            }
+        }
+        Arm straight = *this;
+        for (int k = 0; k < n; ++k)
+            straight.toward(k, straight.at[k + 1], straight.at[k] + (goal - at[0]));
+        if (far >= size) {
+            straight.creep(goal);
+            *this = straight;
+            return;
+        }
+        Arm start = *this;
+        double bent = 0;
+        for (int k = 1; k < n; ++k) {
+            const QPointF a = at[k] - at[k - 1], b = at[k + 1] - at[k];
+            bent = std::max(bent, std::abs(a.x() * b.y() - a.y() * b.x()) / std::max(1e-9, length(a) * length(b)));
+        }
+        if (bent < 0.05) // as good as straight: it wouldn't know which way to give
+            for (int k = 1; k < n; ++k)
+                if (std::abs(start.turn(k, other ? -4 : 4)) < 1)
+                    start.turn(k, other ? 4 : -4);
+        start.creep(goal);
+        if (error(start) > size * 1e-3) { // stuck at a limit: perhaps it gets closer from another side
+            straight.creep(goal);
+            if (error(straight) < error(start))
+                start = straight;
+            Arm folded = *this;
+            for (int k = 1; k < n; ++k)
+                folded.turn(k, (std::abs(high[k]) > std::abs(low[k]) ? high[k] : low[k]) / 2 - folded.angle[k]);
+            folded.creep(goal);
+            if (error(folded) < error(start))
+                start = folded;
+        }
+        *this = start;
+    }
+};
+
+double across(const QTransform& t) { return t.determinant() < 0 ? -1 : 1; }
+} // namespace
 
 // The bones of one picture. `hold` hangs on bone j (as it is at rest); target in the space of the part.
 static void reachBones(const Bend& b, Pose* p, int j, const QPointF& hold, const QPointF& target, bool other, bool keepAngle)
@@ -504,16 +730,55 @@ QList<int> reach(const Scene& scene, Stand* s, int part, const QPointF& hold, co
     QList<int> changed;
     const Part& p = scene.parts[part];
     bool ok = false;
+    if (p.bend.skin())
+        return {}; // (its bones are pulled, not the picture)
     auto straighten = [&] { // the hand turns back to how it stood
         const QTransform in = s->outer[part].inverted(&ok);
         if (!r.keepAngle || !ok)
             return;
         Pose q = s->pose[part];
         q.setMatrix(r.keep * in, p.pivot);
-        s->pose[part].angle = q.angle;
+        s->pose[part].angle = p.allowed(s->pose[part].angle + shortWay(q.angle - s->pose[part].angle));
         changed.append(part);
         scene.place(s);
     };
+    // 0. Bones of a skeleton, and parts with limits
+    const QList<int> above = givesWay(scene, part);
+    const bool skeleton = p.kind == Part::Bone || (scene.parentOf(part) >= 0 && scene.parts[scene.parentOf(part)].kind == Part::Bone);
+    if (skeleton || ((p.limited || p.pulls || std::any_of(above.begin(), above.end(), [&](int i) { return scene.parts[i].limited; })) && p.bend.kind != Bend::Bones)) {
+        const bool hand = isHand(scene, part);
+        QList<int> chain = above;
+        if (!hand)
+            chain.prepend(part);
+        std::reverse(chain.begin(), chain.end());
+        const QTransform in = s->outer[chain.first()].inverted(&ok);
+        if (!ok)
+            return {};
+        QPointF end = s->to[part].map(hand ? p.pivot : map(p.bend, s->pose[part], hold)), goal = target;
+        if (hand) { // the joint goes as far as the spot that is held, when the hand stands as it should
+            const QTransform stands = r.keepAngle ? r.keep : s->to[part];
+            goal = target + stands.map(p.pivot) - stands.map(map(p.bend, s->pose[part], hold));
+        }
+        Arm arm;
+        for (int i : std::as_const(chain)) {
+            const Part& q = scene.parts[i];
+            arm.at.append(in.map(s->to[i].map(q.pivot)));
+            const double a = s->pose[i].angle, mid = q.restAngle() + (q.least + q.most) / 2, turns = 360 * std::round((a - mid) / 360);
+            arm.angle.append(a);
+            arm.low.append(q.limited ? std::min(a, q.restAngle() + q.least + turns) : -1e9);
+            arm.high.append(q.limited ? std::max(a, q.restAngle() + q.most + turns) : 1e9);
+            arm.sign.append(across(s->outer[i] * in));
+        }
+        arm.at.append(in.map(end));
+        arm.pull(in.map(goal), r.other);
+        for (int k = 0; k < chain.size(); ++k)
+            s->pose[chain[k]].angle = arm.angle[k];
+        scene.place(s);
+        changed = chain;
+        if (hand)
+            straighten();
+        return changed;
+    }
     // 1. Bones of its own picture
     if (p.bend.kind == Bend::Bones && p.bend.points.size() > 1) {
         const int j = r.joint > 0 && r.joint < p.bend.points.size() ? r.joint : int(p.bend.points.size()) - 1;

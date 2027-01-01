@@ -205,9 +205,9 @@ void breathe(const Scene& s, const Helper& h, int f, int i, Stand* st)
     const double w = std::sin(2 * M_PI * (f - h.first) / std::max(2.0, h.every)), k = 1 + 0.014 * h.amount * w, across = 1 + 0.006 * h.amount * w;
     const Part& p = s.parts[i];
     const QRectF box = p.drawings[std::clamp(st->pose[i].drawing, 0, int(p.drawings.size()) - 1)]->rect();
-    resize(&st->pose[i], p.pivot, across, k, {box.center().x(), box.bottom()});
+    resize(&st->pose[i], p.pivot, across, k, p.kind == Part::Picture ? QPointF(box.center().x(), box.bottom()) : p.pivot);
     for (int c = 0; c < s.parts.size(); ++c) // the head goes up and down, but doesn't grow
-        if (s.parts[c].parent == p.id) {
+        if (s.parts[c].parent == p.id && (p.kind == Part::Picture || s.parts[c].kind == Part::Bone)) { // (pictures on a bone are what breathes)
             st->pose[c].sx /= across;
             st->pose[c].sy /= k;
         }
@@ -431,6 +431,7 @@ quint64 content(const Scene& s)
     Mix m;
     for (const Part& p : s.parts) {
         m(p.id), m(p.parent), m(p.role), m(p.anchor), m(p.pivot), m(p.loopFrom), m(p.loopTo), m(p.loopAll), m(p.bend.kind), m(p.bend.stiff), m(p.bend.points);
+        m(p.kind), m(p.tip), m(p.limited), m(p.least), m(p.most), m(p.pulls), m(p.restAngle()), m(p.bend.drivers.join('/'));
         for (const DrawingPtr& d : p.drawings) // (the ends of a picture count)
             m(d->at.x()), m(d->at.y()), m(d->image.width()), m(d->image.height());
         for (const Pose& q : p.poses)
@@ -518,6 +519,8 @@ int depth(const Scene& s, int i)
 
 QPointF farEnd(const Part& p)
 {
+    if (p.kind == Part::Bone)
+        return p.tip;
     QRectF box;
     for (const DrawingPtr& d : p.drawings)
         if (!d->empty())
@@ -701,7 +704,9 @@ bool toPoses(Scene* s, const QString& id)
         for (int i = 0; i < s->parts.size(); ++i) {
             const Part& p = s->parts[i];
             Pose q = p.pose(f);
-            const Change c = Change::between(b.pose[i], a.pose[i]);
+            Change c = Change::between(b.pose[i], a.pose[i]);
+            if (p.bend.skin())
+                c.bend.clear(); // (comes from its bones)
             const bool own = p.hasPose(f) && p.lookFrame(f) == f, moves = c.any();
             changed[i] = changed[i] || moves;
             const int d = q.drawing;
@@ -800,7 +805,7 @@ int guessRoles(Scene* s, int root)
     QHash<QString, QList<int>> open; // without a side
     for (int i : s->family(root)) {
         Part& p = s->parts[i];
-        if (!p.role.isEmpty())
+        if (!p.role.isEmpty() || p.kind == Part::Base || p.fixed || p.bend.skin()) // (what lies on a bone: the bone is the arm)
             continue;
         QString r = guessRole(p.name);
         if (r.isEmpty() && i == root && s->family(root).size() > 3)
@@ -833,8 +838,43 @@ int rootOf(const Scene& s, int i)
     return i;
 }
 
+int bodyOf(const Scene& s, int part)
+{
+    const int root = rootOf(s, part);
+    if (root < 0 || s.parts[root].kind != Part::Base)
+        return root;
+    if (const int b = find(s, root, "body"); b >= 0)
+        return b;
+    int best = root, most = 1; // the largest branch
+    for (int i = 0; i < s.parts.size(); ++i)
+        if (s.parentOf(i) == root)
+            if (const int n = int(s.family(i).size()); n > most) {
+                most = n;
+                best = i;
+            }
+    return best;
+}
+
+int pictureOf(const Scene& s, int i)
+{
+    if (i < 0 || s.parts[i].kind == Part::Picture)
+        return i;
+    int best = -1;
+    qsizetype most = 0;
+    for (int c = 0; c < s.parts.size(); ++c)
+        if (s.parentOf(c) == i && s.parts[c].kind == Part::Picture)
+            if (const qsizetype n = s.family(c).size(); n > most) {
+                most = n;
+                best = c;
+            }
+    return best;
+}
+
 int find(const Scene& s, int root, const QString& role)
 {
+    for (int i : s.family(root))
+        if (s.parts[i].role == role && s.parts[i].kind == Part::Bone)
+            return i;
     for (int i : s.family(root))
         if (s.parts[i].role == role)
             return i;
