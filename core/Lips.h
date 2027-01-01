@@ -21,6 +21,7 @@ int drawingFor(const QList<int>& mouth, int shape);
 
 QString listenerPath(); // Rhubarb; empty = not there
 // `words` = what is said, if known (helps with English). progress: 0 to 1; return false to stop.
+// True with a text in `error` = Rhubarb failed and our simple listener did it instead.
 // Cues are in seconds of the sound file and cover the clip.
 bool listen(const Clip& clip, bool english, const QString& words, QList<Cue>* out, QString* error, const std::function<bool(double)>& progress = {});
 QList<Cue> simple(const QList<float>& voice, int rate); // our own

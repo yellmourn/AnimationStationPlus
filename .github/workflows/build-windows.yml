@@ -106,11 +106,19 @@ jobs:
           $from = (Get-ChildItem lips-dl -Recurse -File -Filter rhubarb.exe | Select-Object -First 1).DirectoryName
           New-Item -ItemType Directory -Force -Path "$out\lips" | Out-Null
           Copy-Item "$from\rhubarb.exe" "$out\lips"
+          # It can't find itself in a folder with letters outside English (a user name, for example). This note tells Windows to give it
+          # every letter; older Windows 10 than 1903 ignores it, and then our own listener steps in.
+          mt.exe -nologo "-inputresource:$out\lips\rhubarb.exe;#1" -manifest installer\utf8.manifest "-outputresource:$out\lips\rhubarb.exe;#1"
+          if ($LASTEXITCODE -ne 0) {
+            mt.exe -nologo -manifest installer\utf8.manifest "-outputresource:$out\lips\rhubarb.exe;#1"
+            if ($LASTEXITCODE -ne 0) { Write-Host "::error::the listener can't be prepared"; exit 1 }
+          }
           Copy-Item -Recurse "$from\res" "$out\lips"
           Copy-Item "$from\LICENSE.md" "$out\lips\LICENSE.txt"
           Get-ChildItem $out -Recurse | Measure-Object Length -Sum | Out-Host
 
       - name: Automatic checks
+        timeout-minutes: 15
         shell: pwsh
         run: |
           # In a folder with letters outside English, like a user name can have, with only the files of the installer.

@@ -230,6 +230,12 @@ bool listen(const Clip& c, bool english, const QString& words, QList<Cue>* out, 
     if (!c.sound || !c.sound->samples)
         return fail("This sound is missing.");
     const QList<float> voice = c.sound->mono(c.skip, c.lasts(), 16000);
+    // The better listener can fail on a strange PC or voice: then ours does the work, and the answer says so.
+    auto instead = [&] {
+        *out = simple(voice, 16000);
+        if (error)
+            *error = "The better listener didn't work here, so a simple one of ours was used.";
+    };
     const QString exe = listenerPath();
     if (exe.isEmpty()) {
         *out = simple(voice, 16000);
@@ -248,8 +254,10 @@ bool listen(const Clip& c, bool english, const QString& words, QList<Cue>* out, 
         QProcess p;
         p.setWorkingDirectory(dir.path()); // (plain names: no trouble with letters in the path)
         p.start(exe, args << "voice.wav");
-        if (!p.waitForStarted(10000))
-            return fail("The part of the program that listens to voices could not be started.");
+        if (!p.waitForStarted(10000)) {
+            qWarning("The listener could not be started: %s", qPrintable(p.errorString()));
+            instead();
+        }
         QByteArray said;
         while (p.state() != QProcess::NotRunning) {
             p.waitForFinished(80);
@@ -268,9 +276,10 @@ bool listen(const Clip& c, bool english, const QString& words, QList<Cue>* out, 
         QFile r(dir.filePath("mouth.tsv"));
         if (p.exitStatus() != QProcess::NormalExit || p.exitCode() != 0 || !r.open(QIODevice::ReadOnly)) {
             qWarning("The listener ended with %d: %s", p.exitCode(), said.right(1500).constData());
-            return fail("The voice could not be understood. Try \"Another language\".");
+            instead();
+        } else {
+            *out = parse(r.readAll());
         }
-        *out = parse(r.readAll());
     }
     for (Cue& q : *out)
         q.at += c.skip;

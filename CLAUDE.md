@@ -23,7 +23,7 @@
 - Format 3 (stages 5 and 6); 1 and 2 are still read. Sounds lie as files in the project's "sounds" folder, recovery shares them.
 - Sound: `Sound` (16-bit stereo 48 kHz; `Mixing` = what is heard, also for the video), `SoundDevice.cpp` (`SoundOut`, `SoundIn` = winmm; silent elsewhere). While
   playing, the picture follows `SoundOut::heard()`. `Lips` = mouth shapes: Rhubarb (own process, `lips/` next to the program, CI fetches it by checksum
-  `RHUBARB_SHA256`) or our own simple listener when it isn't there. `Part::mouth` = which drawing is which shape, `Part::voice` = the clips it speaks.
+  `RHUBARB_SHA256` and adds `installer/utf8.manifest`, or it fails in folders with letters outside English) or our own simple listener when it isn't there or fails. `Part::mouth` = which drawing is which shape, `Part::voice` = the clips it speaks.
 - Character: boards (`Control`: looks at places, keys in time; a turn or a face) and helpers (walk, blink, breathe, swing) are added up in `Scene::stand` on top of the
   hand-made poses. `Stand::byHand` = without them: canvas drags and the Pose panel work on that, so helpers never end up in a pose. Same result every time (no
   random numbers without a seed). Roles (`CharacterMake.cpp`) = which part is a leg, an eye...; guessed from names. `Movement` = ready and own movements, become

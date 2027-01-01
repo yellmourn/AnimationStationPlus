@@ -137,6 +137,16 @@ static void mouths(const QString& shots)
     int mi = 0;
     Scene s = speaking(v, &mi);
     const Rate r{12, 1};
+#ifndef Q_OS_WIN
+    { // a listener that fails: ours does it instead, and says so
+        const QByteArray was = qgetenv("ASP_LIPS");
+        qputenv("ASP_LIPS", "/bin/false");
+        QList<Cue> out;
+        QString note;
+        CHECK(Lips::listen(s.sounds[0].clips[0], true, {}, &out, &note) && out.size() == heard.size() && !note.isEmpty());
+        was.isEmpty() ? qunsetenv("ASP_LIPS") : qputenv("ASP_LIPS", was);
+    }
+#endif
     Lips::write(&s, mi, s.sounds[0].clips[0], heard, r);
     CHECK(s.parts[mi].voice == s.sounds[0].clips[0].id && s.sounds[0].clips[0].span == 24 && s.sounds[0].clips[0].cues.size() == heard.size());
     CHECK(s.parts[mi].drawingIndex(6) != Lips::Rest && shut(s.parts[mi].drawingIndex(2)) && shut(s.parts[mi].drawingIndex(40)));
@@ -169,7 +179,7 @@ static void listener()
     for (int way = 0; way < 3; ++way) { // English, English with the words, any language
         QList<Cue> out;
         double most = 0;
-        const bool ok = Lips::listen(c, way < 2, way == 1 ? "My mother made five blue boats." : "", &out, &why, [&](double d) { most = std::max(most, d); return true; });
+        const bool ok = Lips::listen(c, way < 2, way == 1 ? "My mother made five blue boats." : "", &out, &why, [&](double d) { most = std::max(most, d); return true; }) && why.isEmpty();
         int closed = 0;
         QSet<int> kinds;
         QByteArray shapes;

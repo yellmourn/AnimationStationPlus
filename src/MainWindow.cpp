@@ -987,7 +987,7 @@ bool MainWindow::speak(const QString& id, const QString& mouth, const QList<int>
         return false;
     m_doc->select(part);
     m_doc->selectClip(id);
-    say("The mouth speaks. Play it, and correct single shapes with the nine pictures in the Sound panel.");
+    say((why.isEmpty() ? QString() : why + " ") + "The mouth speaks. Play it, and correct single shapes with the nine pictures in the Sound panel.");
     return true;
 }
 
