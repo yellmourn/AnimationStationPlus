@@ -291,6 +291,7 @@ void Canvas::pickAt(const QPointF& at)
     p.translate(-std::floor(q.x()), -std::floor(q.y()));
     RenderOptions o;
     o.only = m_doc->solo;
+    o.styled = false; // the color it was drawn with
     drawFrame(p, m_doc->scene(), m_doc->frame(), m_doc->project().size, o);
     p.end();
     settings.color = QColor(one.pixel(0, 0)).toRgb();

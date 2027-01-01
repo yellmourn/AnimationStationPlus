@@ -19,10 +19,15 @@ struct RenderOptions {
     enum Which { All, Below, Above };
     Which which = All;              // only what is behind `middle` (its faint copies too), or only what is in front of it
     QString middle;
+    bool styled = true;             // in the style of the scene, if it has one
+    bool quick = false;             // coarser, for playing and dragging (only matters with a style)
 };
 
 // Draws a frame with a painter whose coordinates are those of the picture. Always from the original pixels.
 void drawFrame(QPainter& p, const Scene& s, int frame, const QSize& size, const RenderOptions& o = {});
+// One part as it was drawn, and its faint copies: pieces of drawFrame for Style.cpp.
+void drawOne(QPainter& p, const Part& part, const Pose& q, const QTransform& to, bool plain = false);
+void drawGhosts(QPainter& p, const Scene& s, const Stand& now, int part, int frame, const RenderOptions& o);
 // A finished frame, as large as asked for (premultiplied; see-through where nothing is when background is off).
 QImage renderFrame(const Scene& s, int frame, const QSize& size, const QSize& out, bool background);
 // The part under a point (front first), only where it isn't see-through. Hidden and locked ones are passed over.

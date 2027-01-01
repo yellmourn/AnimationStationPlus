@@ -1444,6 +1444,7 @@ int main(int argc, char** argv)
     run("video", [&] { video(dir.path()); });
     run("window", [&] { window(dir.path(), shots); });
     run("cartoon", [&] { cartoon(dir.path(), shots); });
+    run("style", [&] { style(dir.path(), shots); });
     run("scene", [&] { scene(dir.path(), shots); });
     run("studio", [&] { studio(dir.path(), shots); });
     run("lessons", [&] { lessons(shots); });

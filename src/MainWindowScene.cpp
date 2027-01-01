@@ -6,6 +6,8 @@
 #include "Camera.h"
 #include "ScenePanel.h"
 #include "Starter.h"
+#include "Style.h"
+#include "StylePanel.h"
 #include "Timeline.h"
 
 #include <QAction>
@@ -92,7 +94,7 @@ void MainWindow::connectScene()
     });
     connect(m_scene, &ScenePanel::menuWanted, this, [this](const QPoint& at) {
         QMenu m(this);
-        for (const char* id : {"duplicate", "delete", "-", "attach", "detach", "-", "lock-others", "unlock-all", "show-all", "-", "background-new", "background-practice"}) {
+        for (const char* id : {"duplicate", "delete", "-", "attach", "detach", "-", "lock-others", "unlock-all", "show-all", "-", "style-leave", "-", "background-new", "background-practice"}) {
             if (QString(id) == "-")
                 m.addSeparator();
             else if (QString(id) == "attach")
@@ -101,5 +103,21 @@ void MainWindow::connectScene()
                 m.addAction(m_actions.value(id));
         }
         m.exec(at);
+    });
+}
+
+void MainWindow::makeStyleActions()
+{
+    add("style-panel", "Scene St&yle…", "style", {QKeySequence("Ctrl+Shift+Y")}, [this] { raise("style"); });
+    QAction* show = add("style-show", "Show the &Style", "style", {QKeySequence("Y")}, {});
+    show->setCheckable(true);
+    show->setChecked(true);
+    connect(show, &QAction::toggled, this, [this](bool on) {
+        m_canvas->setStyled(on);
+        say(on ? "The picture shows the style of the scene." : "The picture shows your drawings without the style. What you save still has it.");
+    });
+    add("style-leave", "Leave Out of the St&yle", "style-off", {}, [this] {
+        if (const Part* p = m_doc->part())
+            m_scene->toggleLook(p->id);
     });
 }

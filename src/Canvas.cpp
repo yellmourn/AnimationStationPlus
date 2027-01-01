@@ -1,5 +1,6 @@
 #include "Canvas.h"
 
+#include "Style.h"
 #include "Rig.h"
 #include "Theme.h"
 
@@ -47,6 +48,12 @@ Canvas::Canvas(Document* doc, QWidget* parent) : QWidget(parent), m_doc(doc)
     settings.brush[2].size = 24;
     settings.brush[2].pressureSize = false;
     setTabletTracking(true);
+    m_sharpen.setSingleShot(true);
+    m_sharpen.setInterval(140);
+    connect(&m_sharpen, &QTimer::timeout, this, [this] {
+        m_rough = false;
+        refresh();
+    });
 }
 
 void Canvas::refresh()
@@ -79,6 +86,13 @@ void Canvas::setPlaying(bool on)
 {
     endDrag(true);
     m_playing = on;
+    m_played.clear();
+    refresh();
+}
+
+void Canvas::setStyled(bool on)
+{
+    m_styled = on;
     m_played.clear();
     refresh();
 }
@@ -207,6 +221,7 @@ void Canvas::paintScene(QPainter& p, const Scene& s, RenderOptions o) const
         p.setTransform(v, true);
         RenderOptions f = o;
         f.background = false;
+        f.styled = false;
         f.onionBefore = f.onionAfter = 0;
         drawFrame(p, s, m_doc->frame(), size, f);
         p.restore();
@@ -235,6 +250,8 @@ void Canvas::paintEvent(QPaintEvent* e)
 
     RenderOptions o;
     o.only = m_doc->solo;
+    o.styled = styled() || (m_playing && m_styled);
+    o.quick = m_playing || m_rough;
     if (m_playing) {
         const QPixmap* have = m_played.object(m_doc->frame());
         if (have)
@@ -275,6 +292,13 @@ void Canvas::paintEvent(QPaintEvent* e)
         p.drawPixmap(0, 0, m_above);
     } else {
         if (m_stale || m_still.size() != this->size() * devicePixelRatioF()) {
+            if (o.styled && Styles::used(s)) {
+                if (m_doc->previewing() && !m_rough) {
+                    m_rough = o.quick = true;
+                }
+                if (m_rough)
+                    m_sharpen.start();
+            }
             m_still = sheet(k.desk);
             QPainter q(&m_still);
             paintScene(q, m_tool == Weights ? tinted() : s, o);

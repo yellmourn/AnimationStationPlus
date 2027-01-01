@@ -26,6 +26,7 @@ class CharacterPanel;
 class ScenePanel;
 class CameraPanel;
 class SoundPanel;
+class StylePanel;
 class QSlider;
 class QSpinBox;
 class QStackedWidget;
@@ -103,7 +104,8 @@ private:
     void makeCharacterActions();
     void openCreator();
     void makeSoundActions();
-    void makeSceneActions(); // MainWindowScene.cpp
+    void makeSceneActions();
+    void makeStyleActions(); // MainWindowScene.cpp
     void connectScene();
     int newMouth(Asp::Scene* s) const; // where it is now in the list
     void raise(const char* dock);
@@ -152,6 +154,7 @@ private:
     DrawingsPanel* m_drawings = nullptr;
     CharacterPanel* m_character = nullptr;
     SoundPanel* m_sound = nullptr;
+    StylePanel* m_style = nullptr;
     ScenePanel* m_scene = nullptr;
     CameraPanel* m_camera = nullptr;
     QMenu *m_attach = nullptr;

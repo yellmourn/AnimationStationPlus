@@ -2,6 +2,7 @@
 
 #include "Camera.h"
 #include "Character.h"
+#include "Style.h"
 #include "Theme.h"
 
 #include <QAction>
@@ -35,7 +36,7 @@ using namespace Asp;
 
 namespace {
 enum Type { PartRow, CameraRow, SoundRow };
-enum Role { IdRole = Qt::UserRole, TypeRole, KindRole, EyeRole, LockRole, DimRole }; // eye and lock: 0 off, 1 on, 2 some of its branches
+enum Role { IdRole = Qt::UserRole, TypeRole, KindRole, EyeRole, LockRole, DimRole, LookRole }; // eye and lock: 0 off, 1 on, 2 some of its branches
 constexpr int kSwitch = 22, kIconWide = 20;
 const char* const kIcons[] = {"person", "landscape", "import", "bones", "camera", "sound"};
 
@@ -66,13 +67,16 @@ class SceneTree : public QTreeWidget
 public:
     explicit SceneTree(ScenePanel* p) : QTreeWidget(p), m_panel(p)
     {
-        setColumnCount(2);
+        setColumnCount(3);
         setHeaderHidden(true);
         header()->setStretchLastSection(false);
         header()->setMinimumSectionSize(kSwitch);
         header()->setSectionResizeMode(0, QHeaderView::Stretch);
         header()->setSectionResizeMode(1, QHeaderView::Fixed);
         header()->resizeSection(1, kSwitch + 4);
+        header()->setSectionResizeMode(2, QHeaderView::Fixed);
+        header()->resizeSection(2, kSwitch + 2);
+        setColumnHidden(2, true); // (only in a scene with a style)
         setIndentation(14);
         setUniformRowHeights(true);
         setAlternatingRowColors(false); // (drawn below)
@@ -93,6 +97,7 @@ public:
         return {r.left(), r.top(), kSwitch, r.height()};
     }
     QRect lock(const QModelIndex& i) const { return visualRect(i.siblingAtColumn(1)); }
+    QRect look(const QModelIndex& i) const { return visualRect(i.siblingAtColumn(2)); }
     QModelIndex index(QTreeWidgetItem* i) const { return indexFromItem(i); }
 
 protected:
@@ -115,6 +120,17 @@ protected:
                 if (type == PartRow) {
                     const int lock = i.siblingAtColumn(0).data(LockRole).toInt();
                     icon(o.rect, lock ? "lock" : "unlock", lock, 0.28, 0.55);
+                }
+                return;
+            }
+            if (i.column() == 2) {
+                if (type == PartRow) { // off = as drawn, in color = a style of its own
+                    const int look = i.siblingAtColumn(0).data(LookRole).toInt();
+                    p->save();
+                    QColor c = look == 2 ? k.accent : k.text;
+                    c.setAlphaF(look ? 1.f : 0.28f);
+                    p->drawPixmap(o.rect.x() + (o.rect.width() - 16) / 2, o.rect.y() + (o.rect.height() - 16) / 2, Theme::pixmap(look ? "style" : "style-off", 16, c, ratio));
+                    p->restore();
                 }
                 return;
             }
@@ -177,8 +193,8 @@ protected:
         const QPoint at = e->position().toPoint();
         const QModelIndex i = indexAt(at);
         if (i.isValid() && e->button() == Qt::LeftButton)
-            for (int which : {int(ScenePanel::Eye), int(ScenePanel::Lock)})
-                if ((which == ScenePanel::Eye ? eye(i) : lock(i)).contains(at)) {
+            for (int which : {int(ScenePanel::Eye), int(ScenePanel::Lock), int(ScenePanel::Look)})
+                if ((which == ScenePanel::Eye ? eye(i) : which == ScenePanel::Lock ? lock(i) : look(i)).contains(at)) {
                     const QModelIndex row = i.siblingAtColumn(0);
                     m_panel->toggle(row.data(IdRole).toString(), row.data(TypeRole).toInt(), which, e->modifiers() & Qt::AltModifier);
                     return;
@@ -198,7 +214,7 @@ protected:
     {
         const QPoint at = e->position().toPoint();
         const QModelIndex i = indexAt(at);
-        if (i.isValid() && e->button() == Qt::LeftButton && (eye(i).contains(at) || lock(i).contains(at)))
+        if (i.isValid() && e->button() == Qt::LeftButton && (eye(i).contains(at) || lock(i).contains(at) || look(i).contains(at)))
             return mousePressEvent(e);
         const QModelIndex row = i.siblingAtColumn(0);
         if (i.isValid() && row.data(TypeRole).toInt() != CameraRow)
@@ -240,6 +256,8 @@ protected:
                 t = "Show or hide, with all its branches. Hold Alt for this one alone.";
             else if (lock(i).contains(h->pos()))
                 t = "Lock, with all its branches: it can't be clicked or moved in the picture. Hold Alt for this one alone.";
+            else if (look(i).contains(h->pos()))
+                t = "In the style of the scene, or as you drew it so it stands out, with all its branches. Hold Alt for this one alone.\nThe Style panel can give it a style of its own.";
             else
                 t = i.siblingAtColumn(0).data().toString() + "\nClick to select. Double-click to rename. Drag to change the order or the branch.";
         }
@@ -436,11 +454,16 @@ void ScenePanel::rebuild()
     QString state = s.id + '|';
     for (const Part& p : s.parts)
         state += p.id + p.parent + '/' + p.name + '/' + p.role + QChar('0' + p.kind) + QChar('0' + p.hidden) + QChar('0' + p.locked);
+    const bool styled = Styles::used(s);
+    state += styled ? '|' + s.style.id : QString();
+    for (const Part& p : s.parts)
+        state += p.style + '/';
     for (const SoundTrack& t : s.sounds)
         state += t.id + t.name + QChar('0' + t.muted) + QString::number(t.clips.size());
     if (state == m_state)
         return refresh();
     m_state = state;
+    m_tree->setColumnHidden(2, !styled);
     const bool was = m_filling;
     m_filling = true;
     const int scrolled = m_tree->verticalScrollBar()->value();
@@ -498,6 +521,8 @@ void ScenePanel::rebuild()
         }
         auto state = [&](int some) { return some == 0 ? 0 : some == count[i] ? 1 : 2; };
         at[i] = row(up, p.id, p.name, PartRow, kindOf(i), p.hidden && shown[i] ? 2 : state(shown[i]), state(locked[i]), p.hidden || p.locked);
+        const QString mine = Styles::of(s, i);
+        at[i]->setData(0, LookRole, mine.isEmpty() ? 0 : mine == s.style.id ? 1 : 2);
     }
     for (int i : std::as_const(order))
         if (at[i] && at[i]->childCount() && at[i]->data(0, IdRole).toString() == s.parts[i].id)
@@ -605,6 +630,23 @@ void ScenePanel::toggle(const QString& id, int type, int which, bool alone)
     const int i = s.indexOf(id);
     if (i < 0)
         return;
+    if (which == Look) {
+        const bool off = !Styles::of(s, i).isEmpty(); // it has a style: take it away
+        if (alone) // what hangs on it stays as it is
+            for (int k = 0; k < s.parts.size(); ++k)
+                if (s.parentOf(k) == i && s.parts[k].style.isEmpty()) {
+                    const QString was = Styles::of(s, k);
+                    s.parts[k].style = was.isEmpty() ? QString("none") : was == s.style.id ? QString("scene") : was;
+                }
+        if (!alone)
+            for (int k : s.family(i))
+                s.parts[k].style.clear();
+        s.parts[i].style = off ? "none" : "";
+        if (!off && Styles::of(s, i).isEmpty()) // (what it hangs on has none)
+            s.parts[i].style = "scene";
+        m_doc->apply(next, off ? "Leave Out of the Style" : "Draw in the Style");
+        return;
+    }
     const QList<int> all = alone ? QList<int>{i} : s.family(i);
     auto value = [which](Part& p) -> bool& { return which == Eye ? p.hidden : p.locked; };
     // When only some are, the click makes them all alike: locked, or shown
@@ -680,7 +722,7 @@ QPoint ScenePanel::point(const QString& id, int which) const
     if (!i)
         return {-1, -1};
     const QModelIndex x = m_tree->index(i);
-    return which == Eye ? m_tree->eye(x).center() : which == Lock ? m_tree->lock(x).center() : m_tree->eye(x).center() + QPoint(kSwitch + kIconWide, 0);
+    return which == Eye ? m_tree->eye(x).center() : which == Lock ? m_tree->lock(x).center() : which == Look ? m_tree->look(x).center() : m_tree->eye(x).center() + QPoint(kSwitch + kIconWide, 0);
 }
 
 // ------------------------------------------------------------------------------------------------------------ camera

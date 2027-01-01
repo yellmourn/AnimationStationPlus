@@ -51,6 +51,12 @@
 - Checks: `cmake -S . -B build -G Ninja && cmake --build build && QT_QPA_PLATFORM=offscreen build/aspcheck [folder for pictures]`. A new command or
   feature gets a check there. `ASP_AUTOSAVE_SECONDS` = shorter autosave. One part alone: `ASP_ONLY=studio` (names in `main`), timings: `ASP_ONLY=speed`, a small screen: `ASP_SMALL=0.4`.
   `ASP_ONLY=cartoon` = the new windows plus a small cartoon as MP4; `ASP_VOICE=<wav>` = a real sentence for it and for the listener check.
+- Styles (`core/Style`): `Scene::style` + `Part::style` ("" = like what it hangs on, "scene", "none" = as drawn, or an id), worked out by `Styles::of`; `drawFrame` goes to
+  `Styles::draw` when `Styles::used`, so GIFs and videos have it too. Each drawing is split once into flat color + ink (cached by its id), parts are joined to
+  volumes by their role, pumped up to a relief and lit; results are cached for each volume. A new style = a line in `all()` + a recipe. `RenderOptions::styled`
+  = false shows the person's own colors (drawing, filling, picking, cutting), `quick` = coarser (playing, dragging). It must not flicker: no screen-fixed patterns
+  on figures, no unseeded random numbers. `StylePanel` = the window; the palette in the Scene panel = `ScenePanel::Look`. `ASP_STYLE_PICTURES=1 ASP_ONLY=style` = every style as a picture, with timings.
+- A panel in `scrolled()` that sets its own height needs `minimumSizeHint()` with `totalHeightForWidth`, or it and the scroll area resize each other forever.
 - Lessons (Help > Lessons, F1; Jason's wish): **every feature comes with at least one lesson**, in the same pull request. They teach, and Jason tests new
   versions with them. To add one, no existing file has to change:
   1. `resources/lessons/<NN>-<topic>.json` = one heading of the list, in the order of the numbers (10 first steps, 20 posing, 30 drawing, 40 figures,

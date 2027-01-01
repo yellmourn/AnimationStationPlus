@@ -25,7 +25,7 @@ class ScenePanel : public QWidget
     Q_OBJECT
 public:
     enum Kind { Character, Background, Picture, Bone, Camera, Sound, kKinds };
-    enum Switch { Eye, Lock }; // (one more, such as a style, gets a column of its own next to the lock)
+    enum Switch { Eye, Lock, Look }; // Look = is it drawn in the style of the scene?
     explicit ScenePanel(Document* doc, const std::function<QAction*(const QString&)>& command, QWidget* parent = nullptr);
     QSize minimumSizeHint() const override; // as high as its texts need at this width; event() and the scroll area have to agree on it
     void setPaused(bool on); // while playing
@@ -35,6 +35,7 @@ public:
     enum Where { On, Before, After };
     bool moveTo(const QString& id, const QString& target, Where where);
     QStringList rows() const;                                // the names that show, with two spaces for each level (for the checks)
+    void toggleLook(const QString& id) { toggle(id, 0, Look, false); } // in the style, or as drawn
     QWidget* list() const;
     QPoint point(const QString& id, int which = -1) const;   // in the list: on its name, or on a switch
 

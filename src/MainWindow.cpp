@@ -12,6 +12,8 @@
 #include "Rig.h"
 #include "SafeFile.h"
 #include "SoundPanel.h"
+#include "Style.h"
+#include "StylePanel.h"
 #include "Starter.h"
 #include "Theme.h"
 #include "Timeline.h"
@@ -53,7 +55,7 @@
 using namespace Asp;
 
 namespace {
-constexpr int kLayoutVersion = 4; // raise it when panels change: saved arrangements from before are then left alone
+constexpr int kLayoutVersion = 5; // raise it when panels change: saved arrangements from before are then left alone
 const QStringList kSounds{"wav", "mp3", "ogg", "oga", "opus", "flac", "m4a", "aac", "wma", "aif", "aiff", "mp4", "mov", "mkv", "webm", "avi"};
 bool isSound(const QString& file) { return kSounds.contains(QFileInfo(file).suffix().toLower()); }
 const char* const kPictures = "Pictures (*.png *.jpg *.jpeg *.webp *.bmp *.psd *.psb)";
@@ -540,6 +542,7 @@ void MainWindow::makeActions()
     makeCharacterActions();
     makeSoundActions();
     makeSceneActions();
+    makeStyleActions();
     m_tools = new QActionGroup(this);
     const struct {
         const char *id, *name, *icon, *key;
@@ -1281,7 +1284,7 @@ void MainWindow::makeMenus()
     });
     fill(file, {"-", "save", "save-as", "-", "import", "sound-import", "export", "-", "exit"});
     fill(menuBar()->addMenu("&Edit"), {"undo", "redo", "-", "copy", "paste", "-", "choose-all", "choose-none", "-", "duplicate", "delete"});
-    fill(menuBar()->addMenu("&View"), {"zoom-in", "zoom-out", "zoom-fit", "zoom-100", "-", "onion", "bones", "-", "theme", "intro"});
+    fill(menuBar()->addMenu("&View"), {"zoom-in", "zoom-out", "zoom-fit", "zoom-100", "-", "onion", "bones", "style-show", "-", "theme", "intro"});
     fill(menuBar()->addMenu("&Play"), {"play", "loop", "sound-scrub", "-", "first", "prev", "next", "last", "-", "loop-start", "loop-stop", "loop-all"});
     m_attach = new QMenu("&Attach To", this);
     connect(m_attach, &QMenu::aboutToShow, this, [this] {
@@ -1303,7 +1306,7 @@ void MainWindow::makeMenus()
         if (m_attach->isEmpty())
             m_attach->addAction("There is no other part")->setEnabled(false);
     });
-    fill(menuBar()->addMenu("&Scene"), {"background-new", "background-practice", "-", "tool-camera", "camera-left", "camera-right", "camera-in", "camera-out", "-", "lock-others", "unlock-all", "show-all"});
+    fill(menuBar()->addMenu("&Scene"), {"background-new", "background-practice", "-", "tool-camera", "camera-left", "camera-right", "camera-in", "camera-out", "-", "lock-others", "unlock-all", "show-all", "-", "style-panel", "style-leave"});
     QMenu* part = menuBar()->addMenu("P&art");
     fill(part, {"new-part", "import", "-", "rename", "duplicate", "delete", "-"});
     part->addMenu(m_attach);
@@ -2043,13 +2046,14 @@ void MainWindow::makePanels()
     dock("sound", "Sound", scrolled(m_sound));
     m_scene = new ScenePanel(m_doc, command);
     dock("scene", "Scene", scrolled(m_scene));
+    dock("style", "Style", scrolled(m_style = new StylePanel(m_doc)));
 }
 
 void MainWindow::layout(bool drawing)
 {
     setCorner(Qt::BottomRightCorner, Qt::BottomDockWidgetArea);
     setCorner(Qt::BottomLeftCorner, Qt::BottomDockWidgetArea);
-    QDockWidget *options = m_docks[0], *pose = m_docks[1], *time = m_docks[2], *drawings = m_docks[3], *color = m_docks[4], *character = m_docks[5], *sound = m_docks[6], *scene = m_docks[7];
+    QDockWidget *options = m_docks[0], *pose = m_docks[1], *time = m_docks[2], *drawings = m_docks[3], *color = m_docks[4], *character = m_docks[5], *sound = m_docks[6], *scene = m_docks[7], *style = m_docks[8];
     for (QDockWidget* d : m_docks) {
         d->setFloating(false);
         removeDockWidget(d);
@@ -2061,6 +2065,7 @@ void MainWindow::layout(bool drawing)
     addDockWidget(wide ? Qt::LeftDockWidgetArea : Qt::RightDockWidgetArea, scene);
     tabifyDockWidget(options, character);
     tabifyDockWidget(character, sound);
+    tabifyDockWidget(sound, style);
     tabifyDockWidget(pose, drawings);
     tabifyDockWidget(drawings, color);
     if (!wide)
@@ -2149,6 +2154,8 @@ void MainWindow::refreshState()
         m_actions.value("pose-add")->setEnabled(true);
         m_actions.value("delete")->setEnabled(s.camera.hasKey(m_doc->frame()));
     }
+    m_actions.value("style-leave")->setEnabled(part && Asp::Styles::used(s));
+    m_actions.value("style-leave")->setText(part && Asp::Styles::of(s, m_doc->selected()).isEmpty() ? "Draw in the St&yle" : "Leave Out of the St&yle");
     m_actions.value("paste")->setEnabled(!m_copied.isEmpty());
     m_actions.value("detach")->setEnabled(free && !part->parent.isEmpty());
     m_actions.value("select-up")->setEnabled(part && !part->parent.isEmpty());
@@ -2303,6 +2310,7 @@ void MainWindow::setPlaying(bool on)
     m_character->setPaused(on);
     m_sound->setPaused(on);
     m_scene->setPaused(on);
+    m_style->setPaused(on);
     m_camera->setPaused(on);
     m_canvas->setPlaying(on);
     if (!on) {

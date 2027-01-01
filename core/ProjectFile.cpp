@@ -52,6 +52,7 @@ int which(const char* const (&names)[N], const QString& s)
             return i;
     return 0;
 }
+const char* const kShapes[] = {"auto", "round", "flat", "sky"};
 const char* const kTracks[] = {"music", "voice", "effect"};
 const char* const kHelpers[] = {"blink", "breathe", "swing", "walk"};
 const char* const kRepeats[] = {"once", "again", "mirrored"};
@@ -125,6 +126,12 @@ void writeExtras(const Scene& s, QJsonObject* root)
     for (auto [name, list] : {std::pair{"sounds", &sounds}, {"controls", &controls}, {"helpers", &helpers}})
         if (!list->isEmpty())
             (*root)[name] = *list;
+    if (const SceneStyle& y = s.style; !(y == SceneStyle())) { // (also without a style: single parts can have one)
+        QJsonObject o{{"id", y.id}, {"time", y.time}, {"shadow", y.shadow}, {"line", y.line}, {"color", y.color}, {"glow", y.glow}, {"texture", y.texture}, {"ground", y.ground}};
+        if (y.ownLight)
+            o["light"] = y.angle;
+        (*root)["style"] = o;
+    }
     if (!s.camera.keys.isEmpty() || !s.camera.deep) {
         QJsonArray keys;
         for (const Camera::Key& k : s.camera.keys)
@@ -223,6 +230,17 @@ void readExtras(const QJsonObject& root, Scene* s, const QString& folder, QStrin
         h.mirror = o["mirror"].toBool();
         s->helpers.append(h);
     }
+    s->style = {};
+    if (const QJsonObject o = root["style"].toObject(); !o.isEmpty()) {
+        SceneStyle& y = s->style;
+        y.id = o["id"].toString();
+        y.time = o["time"].toString("day");
+        y.ownLight = o.contains("light");
+        y.angle = o["light"].toDouble(y.angle);
+        for (auto [name, to] : {std::pair{"shadow", &y.shadow}, {"line", &y.line}, {"color", &y.color}, {"glow", &y.glow}, {"texture", &y.texture}})
+            *to = std::clamp(o[name].toDouble(1), 0.0, 2.0);
+        y.ground = o["ground"].toBool(true);
+    }
     for (const QJsonValue& v : root["outfits"].toArray())
         s->outfits.append(v.toString());
     s->outfit = root["outfit"].toString();
@@ -268,6 +286,12 @@ QByteArray sceneToBytes(const Scene& s)
                                  {"last", p.last}, {"drawings", drawings}, {"poses", poses}};
         if (p.kind != Part::Picture)
             part["kind"] = p.kind == Part::Bone ? "bone" : "base";
+        if (p.shape != Part::ShapeAuto)
+            part["shape"] = kShapes[p.shape];
+        if (!p.style.isEmpty())
+            part["style"] = p.style;
+        if (p.shade != 0)
+            part["shade"] = p.shade;
         if (p.kind == Part::Bone)
             part["tip"] = xy(p.tip);
         if (p.limited)
@@ -365,6 +389,9 @@ bool sceneFromBytes(const QByteArray& data, Scene* s, QString* error, const QStr
         p.drift = o.contains("drift") ? xy(o["drift"]) : QPointF();
         p.kind = o["kind"] == "bone" ? Part::Bone : o["kind"] == "base" ? Part::Base : Part::Picture;
         p.tip = xy(o["tip"]);
+        p.shape = Part::Shape(which(kShapes, o["shape"].toString()));
+        p.style = o["style"].toString();
+        p.shade = std::clamp(o["shade"].toDouble(), -1.0, 1.0);
         if (const QJsonArray l = o["limits"].toArray(); l.size() == 2) {
             p.limited = true;
             p.least = std::clamp(l[0].toDouble(), -180.0, 180.0);
