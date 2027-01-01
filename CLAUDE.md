@@ -44,7 +44,7 @@
   random numbers without a seed). Roles (`CharacterMake.cpp`) = which part is a leg, an eye...; guessed from names. `Movement` = ready and own movements, become
   poses. `Starter` = our own practice character and mouths.
 - Timeline rows: value >= kSound = a sound, >= kBoard = a board, else a part. Sounds stand on top.
-- `CharacterPanel`, `SoundPanel` and `ScenePanel` set their own height (`event()`): the scroll area is late when rows appear. New buttons there need short texts (width check).
+- `CharacterPanel`, `SoundPanel` and `ScenePanel` set their own height (`event()`): the scroll area is late when rows appear. That needs their own `minimumSizeHint()` too, or both resize it back and forth forever. New buttons there need short texts (width check).
 - Don't use QKeySequence::Undo (on Windows it holds Alt+Backspace too). Never name a member slots or signals.
 - The window must fit a 1366 x 768 screen (checked): panels go through `scrolled()`.
 - Saved panel arrangements: raise `kLayoutVersion` in MainWindow.cpp when panels change.
