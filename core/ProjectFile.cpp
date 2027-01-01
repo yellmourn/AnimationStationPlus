@@ -54,6 +54,7 @@ int which(const char* const (&names)[N], const QString& s)
 }
 const char* const kTracks[] = {"music", "voice", "effect"};
 const char* const kHelpers[] = {"blink", "breathe", "swing", "walk"};
+const char* const kRepeats[] = {"once", "again", "mirrored"};
 const char* const kStyles[] = {"normal", "sneak", "march", "tired", "run"};
 
 QJsonArray numbers(const QList<int>& l)
@@ -124,6 +125,12 @@ void writeExtras(const Scene& s, QJsonObject* root)
     for (auto [name, list] : {std::pair{"sounds", &sounds}, {"controls", &controls}, {"helpers", &helpers}})
         if (!list->isEmpty())
             (*root)[name] = *list;
+    if (!s.camera.keys.isEmpty() || !s.camera.deep) {
+        QJsonArray keys;
+        for (const Camera::Key& k : s.camera.keys)
+            keys.append(QJsonObject{{"frame", k.frame}, {"pos", xy(k.pos)}, {"zoom", k.zoom}, {"angle", k.angle}, {"move", kMoves[k.move]}});
+        (*root)["camera"] = QJsonObject{{"deep", s.camera.deep}, {"keys", keys}};
+    }
     if (!s.outfits.isEmpty()) {
         (*root)["outfits"] = QJsonArray::fromStringList(s.outfits);
         (*root)["outfit"] = s.outfit;
@@ -167,6 +174,13 @@ void readExtras(const QJsonObject& root, Scene* s, const QString& folder, QStrin
         std::stable_sort(t.clips.begin(), t.clips.end(), [](const Clip& a, const Clip& b) { return a.start < b.start; });
         s->sounds.append(t);
     }
+    const QJsonObject camera = root["camera"].toObject();
+    s->camera.deep = camera["deep"].toBool(true);
+    for (const QJsonValue& v : camera["keys"].toArray()) {
+        const QJsonObject o = v.toObject();
+        s->camera.keys.append({std::max(1, o["frame"].toInt(1)), xy(o["pos"]), std::clamp(o["zoom"].toDouble(1), 0.05, 50.0), o["angle"].toDouble(), Pose::Move(which(kMoves, o["move"].toString()))});
+    }
+    std::stable_sort(s->camera.keys.begin(), s->camera.keys.end(), [](const Camera::Key& a, const Camera::Key& b) { return a.frame < b.frame; });
     for (const QJsonValue& v : root["controls"].toArray()) {
         const QJsonObject o = v.toObject();
         Control c;
@@ -252,6 +266,23 @@ QByteArray sceneToBytes(const Scene& s)
         QJsonObject part{{"id", p.id}, {"name", p.name}, {"parent", p.parent}, {"color", p.color.name()}, {"pivot", xy(p.pivot)},
                                  {"distance", p.distance}, {"hidden", p.hidden}, {"locked", p.locked}, {"onion", p.onion}, {"first", p.first},
                                  {"last", p.last}, {"drawings", drawings}, {"poses", poses}};
+        if (p.kind != Part::Picture)
+            part["kind"] = p.kind == Part::Bone ? "bone" : "base";
+        if (p.kind == Part::Bone)
+            part["tip"] = xy(p.tip);
+        if (p.limited)
+            part["limits"] = QJsonArray{p.least, p.most};
+        if (p.fixed)
+            part["fixed"] = true;
+        if (p.pulls)
+            part["pulls"] = p.pulls;
+        if (p.rested)
+            part["rest"] = QJsonObject{{"pos", xy(p.rest.pos)}, {"angle", p.rest.angle}, {"scale", xy(QPointF(p.rest.sx, p.rest.sy))}, {"slant", p.rest.slant},
+                                       {"opacity", p.rest.opacity}, {"drawing", p.rest.drawing}, {"order", p.rest.order}, {"bend", points(p.rest.bend)}};
+        if (p.repeat != Part::Once)
+            part["repeat"] = kRepeats[p.repeat];
+        if (p.drift != QPointF())
+            part["drift"] = xy(p.drift);
         if (!p.parent.isEmpty())
             part["anchor"] = xy(p.anchor);
         if (!p.pivotSet)
@@ -276,6 +307,21 @@ QByteArray sceneToBytes(const Scene& s)
                 parents.append(i);
             part["bend"] = QJsonObject{{"kind", kBends[p.bend.kind]}, {"cols", p.bend.cols}, {"rows", p.bend.rows}, {"stiff", p.bend.stiff},
                                        {"points", points(p.bend.points)}, {"parents", parents}};
+            QJsonObject more = part["bend"].toObject();
+            if (!p.bend.around.isEmpty()) {
+                QJsonArray around;
+                for (const Envelope& e : p.bend.around)
+                    around.append(QJsonArray{e.left[0], e.left[1], e.right[0], e.right[1], e.only});
+                more["around"] = around;
+            }
+            if (p.bend.skin()) {
+                QJsonArray zero;
+                for (double z : p.bend.zero)
+                    zero.append(z);
+                more["drivers"] = QJsonArray::fromStringList(p.bend.drivers);
+                more["zero"] = zero;
+            }
+            part["bend"] = more;
         }
         parts.append(part);
     }
@@ -314,7 +360,30 @@ bool sceneFromBytes(const QByteArray& data, Scene* s, QString* error, const QStr
         p.parent = o["parent"].toString();
         p.color = QColor(o["color"].toString("#888888"));
         p.pivot = xy(o["pivot"]);
-        p.distance = o["distance"].toDouble();
+        p.distance = std::clamp(o["distance"].toDouble(), -1e9, 1e9);
+        p.repeat = Part::Repeat(which(kRepeats, o["repeat"].toString()));
+        p.drift = o.contains("drift") ? xy(o["drift"]) : QPointF();
+        p.kind = o["kind"] == "bone" ? Part::Bone : o["kind"] == "base" ? Part::Base : Part::Picture;
+        p.tip = xy(o["tip"]);
+        if (const QJsonArray l = o["limits"].toArray(); l.size() == 2) {
+            p.limited = true;
+            p.least = std::clamp(l[0].toDouble(), -180.0, 180.0);
+            p.most = std::clamp(l[1].toDouble(), p.least, 180.0);
+        }
+        p.fixed = o["fixed"].toBool();
+        p.pulls = std::clamp(o["pulls"].toInt(), -1, 100);
+        if (const QJsonObject q = o["rest"].toObject(); !q.isEmpty()) {
+            p.rested = true;
+            p.rest.pos = xy(q["pos"]);
+            p.rest.angle = q["angle"].toDouble();
+            p.rest.sx = xy(q["scale"]).x();
+            p.rest.sy = xy(q["scale"]).y();
+            p.rest.slant = q["slant"].toDouble();
+            p.rest.opacity = q["opacity"].toDouble(1);
+            p.rest.drawing = q["drawing"].toInt();
+            p.rest.order = q["order"].toInt();
+            p.rest.bend = points(q["bend"]);
+        }
         p.hidden = o["hidden"].toBool();
         p.locked = o["locked"].toBool();
         p.onion = o["onion"].toBool(true);
@@ -365,6 +434,22 @@ bool sceneFromBytes(const QByteArray& data, Scene* s, QString* error, const QStr
         }
         if (!sound)
             b = {};
+        if (const QJsonArray around = bend["around"].toArray(); b.kind == Bend::Bones && around.size() == b.points.size())
+            for (const QJsonValue& v : around) {
+                const QJsonArray a = v.toArray();
+                Envelope e;
+                e.left[0] = std::max(0.0, a.at(0).toDouble());
+                e.left[1] = std::max(0.0, a.at(1).toDouble());
+                e.right[0] = std::max(0.0, a.at(2).toDouble());
+                e.right[1] = std::max(0.0, a.at(3).toDouble());
+                e.only = a.at(4).toBool();
+                b.around.append(e);
+            }
+        if (const QJsonArray drivers = bend["drivers"].toArray(), zero = bend["zero"].toArray(); b.kind == Bend::Bones && drivers.size() == b.points.size() && zero.size() == drivers.size())
+            for (int i = 0; i < drivers.size(); ++i) {
+                b.drivers.append(drivers[i].toString());
+                b.zero.append(zero[i].toDouble());
+            }
         for (const QJsonValue& pv : o["poses"].toArray()) {
             const QJsonObject q = pv.toObject();
             Pose pose;
@@ -458,6 +543,7 @@ bool load(const QString& file, Project* out, QString* error, QStringList* notes)
         if (!sceneFromBytes(sf.readAll(), &s, &why, sounds, notes))
             return fail(error, name + ": " + why);
         s.id = id;
+        s.camera.middle = QPointF(p.size.width(), p.size.height()) / 2;
         p.scenes.append(s);
     }
     if (p.scenes.isEmpty())

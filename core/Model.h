@@ -51,6 +51,13 @@ QImage halved(const QImage& s);
 
 // How a part can be bent. The points lie in the space of the part's drawings, as they are at rest. A pose holds one value
 // for each of them: how far a grid point or a pin was moved, or (bones) the angle of the bone that ends there, in x.
+// How far a bone holds on to the picture around it: the width of a shape on both sides of it, at its start and at its end. What lies
+// between two bones goes with the one whose shape it is deeper in. Left and right as seen along the bone.
+struct Envelope {
+    double left[2] = {0, 0}, right[2] = {0, 0}; // start, end; pixels of the picture
+    bool only = false;                          // nothing outside the shape goes along
+};
+
 struct Bend {
     enum Kind { None, Grid, Pins, Bones };
     Kind kind = None;
@@ -58,6 +65,12 @@ struct Bend {
     double stiff = 1.6;       // bones: 1 = like rubber, 3 = a sharp bend
     QList<QPointF> points;
     QList<int> parents;       // bones: the joint a bone starts from (always an earlier one), -1 = the first joint
+    QList<Envelope> around;   // bones: one for each point (the bone that ends there); empty = all the same
+    // A picture that hangs on several bones of the skeleton: which one ends at each point ("" = only joins two), and the angle it had
+    // when they were connected. The angles come from those bones then (Scene::place), not from the poses of this part.
+    QStringList drivers;
+    QList<double> zero;
+    bool skin() const { return !drivers.isEmpty(); }
     bool any() const { return kind != None && !points.isEmpty() && (kind != Bones || points.size() > 1); }
 };
 
@@ -88,12 +101,25 @@ struct Pose {
 };
 
 struct Part {
+    // Bones and the base of a character are parts too, with an empty drawing, so they have poses, pins and a row in the timeline
+    // like everything else. They are never in the finished picture.
+    enum Kind { Picture, Bone, Base };
+    Kind kind = Picture;
+    QPointF tip;             // a bone goes from its turning point to here
+    bool limited = false;    // how far it turns from how it was set up, in degrees
+    double least = -180, most = 180;
+    bool fixed = false;      // stays as it is on its bone: a click on it takes the bone
+    int pulls = 0;           // so many parts above it give way when it is pulled; 0 = decided by itself, -1 = none
+    bool rested = false;     // has a pose in which it was set up
     QString id, name;
     QString parent;        // id of the part it is attached to ("" = the picture)
     QPointF anchor;        // the spot of that part it holds on to: when that part bends, it goes along
     QColor color;          // its mark in the timeline
     QPointF pivot;         // turning point, in pixels of the drawing
-    double distance = 0;   // from the camera (later)
+    double distance = 0;   // behind the place where the camera is sharp (0), see Camera.h; that of what it is attached to comes on top
+    enum Repeat { Once, Again, Mirrored };
+    Repeat repeat = Once;    // the picture goes on to the left and right without an end
+    QPointF drift;           // moves by itself so far in every frame, in the picture (clouds)
     bool hidden = false, locked = false, onion = true;
     bool pivotSet = true;    // false = a new drawing, whose turning point stays in its middle
     int first = 1, last = 0; // frames it is on screen; last 0 = to the end
@@ -106,6 +132,10 @@ struct Part {
     QHash<QString, QList<DrawingPtr>> wardrobe; // its drawings in the outfits that aren't worn now
     QList<DrawingPtr> drawings;
     QList<Pose> poses;     // sorted, never empty
+    Pose rest;             // how it was set up in the character creator
+
+    double restAngle() const { return rested ? rest.angle : poses.isEmpty() ? 0 : poses.first().angle; }
+    double allowed(double angle) const;   // the nearest angle within its limits
 
     int drawingFrame(int frame) const { return loopTo > 0 && frame > loopTo ? loopFrom + (frame - loopFrom) % (loopTo - loopFrom + 1) : frame; }
     int lookFrame(int frame) const { return loopAll ? drawingFrame(frame) : frame; } // where its pose comes from
@@ -186,11 +216,33 @@ struct Helper {
     bool toRight = true, arrive = true, inPlace = false, mirror = false; // arrive: ends where the character stands
 };
 
+// Where the picture is taken from. Without keys everything shows as it was placed.
+struct Camera {
+    struct Key {
+        int frame = 1;
+        QPointF pos;                 // how far it went from the middle of the picture, for what stands at distance 0
+        double zoom = 1, angle = 0;
+        Pose::Move move = Pose::EaseBoth;
+        bool operator==(const Key& o) const { return frame == o.frame && pos == o.pos && zoom == o.zoom && angle == o.angle && move == o.move; }
+    };
+    QList<Key> keys;                 // sorted
+    bool deep = true;                // zooming in goes into the picture: near things grow faster than far ones
+    QPointF middle;                  // of the picture
+    Key at(int frame) const;
+    Key& keyForEdit(int frame);      // makes one there when there is none
+    bool hasKey(int frame) const;
+    bool removeKey(int frame);
+    // From the picture as it was placed to the picture as the camera sees it, for what moves along at this speed (see Camera.h).
+    // seen: 0 = the camera has gone past it.
+    QTransform matrix(const Key& k, double speed, double* seen = nullptr) const;
+};
+
 // How everything stands in one frame.
 struct Stand {
     QList<Pose> pose;
     QList<Pose> added;       // what the helpers put on top (only angle and bend are kept); empty = nothing
     Pose byHand(int part) const; // angle and bend without that
+    QList<QTransform> cam;   // what the camera does to each part, after everything else; empty = nothing
     QList<QTransform> outer; // from the space a part's position is counted in to the picture
     QList<QTransform> to;    // from a part's drawings to the picture (its bend comes before that)
 };
@@ -207,18 +259,27 @@ struct Scene {
     QList<Helper> helpers;
     QStringList outfits;   // names; the first is how the character was made
     QString outfit;        // worn now
+    Camera camera;
 
     int indexOf(const QString& partId) const;
     int parentOf(int part) const { return parts[part].parent.isEmpty() ? -1 : indexOf(parts[part].parent); }
     QList<int> family(int part) const;            // it and everything attached to it
+    void limit(Stand* s) const;                   // every joint within its limits
     bool canAttach(int part, int to) const;       // no circles
-    Stand stand(int frame, bool pins = true, bool helpers = true) const;
+    Stand stand(int frame, bool pins = true, bool helpers = true, bool camera = true) const;
+    void look(Stand* s, int frame) const;         // puts the camera on a stand that was worked out without it
+    bool moving() const;                          // is there anything for the camera to do?
+    double distance(int part) const;              // with that of everything it is attached to
+    void setDistance(int part, double whole);
+    void toView(Part* p, int frame) const;        // a new part that isn't attached: what was placed for the picture goes where the camera looks
     void place(Stand* s) const;                   // works out the matrices again after a pose in it was changed
     QTransform transform(int part, int frame) const { return stand(frame).to[part]; }
     QTransform parentTransform(int part, int frame) const { return stand(frame).outer[part]; }
     QList<int> order(const Stand& s) const;       // back to front
     // Attaches (to = -1: detaches). Nothing jumps in `frame`. everywhere: in no other frame either (it then keeps its own way).
     void attach(int part, int to, int frame, bool everywhere);
+    // Puts it and everything on it right before or after another one in the list, on the same branch. Nothing jumps in `frame`.
+    bool moveNextTo(int part, int other, bool before, int frame);
     void removePart(int part);                    // what was attached to it goes to the part it was attached to
     void setPin(int part, int frame, bool on);
     void insertFrames(int at, int count);         // more of frame `at`

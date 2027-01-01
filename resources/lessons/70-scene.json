@@ -1,0 +1,47 @@
+{
+ "group": "Scenes and backgrounds",
+ "lessons": [
+  {"id": "scene-list", "title": "Find, lock and hide things", "minutes": 4, "scene": "meadow",
+   "about": "The Scene panel lists everything in the picture. Choose things there, and lock them so they can't move by accident.",
+   "steps": [
+    ["The *Scene* panel lists all there is: the camera, a character and a background. The front one is at the top.", "panel:scene", ""],
+    ["*Head*, *Left arm* and the others are branches of *Body*. Click the small arrow in the row of *Body* to open it.", "item:Body", ""],
+    ["Click *Head* in the list. Now it is selected in the picture too.", "item:Head", "select:Head"],
+    ["The other way around: click this hand in the picture. The list opens up to where it is.", "part:Left hand", "select:Left hand"],
+    ["Click the lock in the row of *Left arm*. The forearm and the hand hang on it, so they are locked along with it.", "item:Left arm", "change:Lock Branch"],
+    ["Try to drag the hand in the picture. It stays where it is. In the list you can still choose it.", "part:Left hand", ""],
+    ["Click the lock of *Left arm* again to open it.", "item:Left arm", "change:Unlock Branch"],
+    ["Click the eye in the row of *Meadow* to hide the whole background. Hidden things aren't in the finished video either.", "item:Meadow", "change:Hide Branch"],
+    ["Click the eye again to bring it back.", "item:Meadow", "change:Show Branch"],
+    ["Type *Hills* here to find something in a long list. Empty the field to see everything again.", "control:scene/Search", ""],
+    ["The small buttons at the top leave out kinds of things, such as all backgrounds. A right-click in the list has more, such as *Lock Everything Else*.", "panel:scene", ""]
+   ]},
+  {"id": "parallax", "title": "Move the camera past a background", "minutes": 5, "scene": "meadow",
+   "about": "Far hills pass slowly, near bushes fast. That makes a flat drawing look deep. It is called parallax.",
+   "steps": [
+    ["This meadow is made of seven layers, from the sky to the bushes in front. Take the {tool:tool-camera} to move past them.", "tool:tool-camera", "tool:tool-camera"],
+    ["Go to frame 30.", "frame:30", "frame:30"],
+    ["Drag the picture to the left. The camera moves to the right, and near layers pass faster than far ones.", "canvas", "change:Move Camera"],
+    ["Play it with the space bar.", "command:play", "playing"],
+    ["Stop it.", "command:play", "stopped"],
+    ["Go to frame 48, the last one.", "frame:48", "frame:48"],
+    ["Hold Shift and drag up. The camera goes into the picture, and the nearest bushes go past it.", "canvas", "change:Camera Zoom"],
+    ["Now a layer. Open *Meadow* in the list and click *Hills*.", "panel:scene", "select:Hills"],
+    ["Backgrounds are locked at first. Click the lock in the row of *Hills*.", "item:Hills", "change:Unlock Part"],
+    ["Type 90 here. The hills now pass almost as fast as the character: they seem to stand much nearer.", "control:scene/Speed in percent", "change:Distance"],
+    ["Play it again and watch the hills. Stop it when you have seen enough.", "command:play", "playing"],
+    ["In a hurry? {menu:camera-right} makes a whole camera move in one click. The *Camera* row at the top of the timeline shows where it has a position, and you can drag those.", "menu:camera-right", ""]
+   ]},
+  {"id": "background", "title": "Make your own background", "minutes": 4, "scene": "actor", "files": "background",
+   "about": "Put a background together from several pictures. We have five for you to practice with.",
+   "steps": [
+    ["A background is best made from several pictures, each with see-through parts: the near things on one, the far things on another.", "", ""],
+    ["Use {menu:background-new} and press *Add Pictures*. It opens in our practice files. Choose all five pictures with Ctrl+A, open them, and press *Add Background*.", "menu:background-new", "change:New Background"],
+    ["It stands behind the character and is locked. Every picture is a branch of it in the list.", "panel:scene", ""],
+    ["Use {menu:camera-right}.", "menu:camera-right", "change:Camera Move"],
+    ["Play it. The boats pass faster than the islands, and the sky stands still.", "command:play", "playing"],
+    ["Stop it.", "command:play", "stopped"],
+    ["You can do the same with one layered .psd file. In the window for a new background, *In front of the characters* puts a layer before them.", "", ""]
+   ]}
+ ]
+}

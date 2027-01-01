@@ -17,7 +17,7 @@ namespace Asp::Movements {
 namespace {
 double height(const Scene& s, int root, int frame) // of the whole character, in the picture
 {
-    const Stand st = s.stand(frame, false, false);
+    const Stand st = s.stand(frame, false, false, false);
     QRectF box;
     for (int i : s.family(root))
         if (const int d = st.pose[i].drawing; d >= 0 && d < s.parts[i].drawings.size() && !s.parts[i].drawings[d]->empty())
@@ -26,7 +26,7 @@ double height(const Scene& s, int root, int frame) // of the whole character, in
 }
 double unit(const Scene& s, int i, int frame) // a pixel of the space a part is placed in, in the picture
 {
-    const QTransform t = s.stand(frame, false, false).outer[i];
+    const QTransform t = s.stand(frame, false, false, false).outer[i];
     return std::max(1e-6, std::sqrt(std::abs(t.determinant())));
 }
 } // namespace
@@ -85,7 +85,7 @@ Movement take(const Scene& s, int root, int from, int to, const Rate& r, const Q
         const QList<Pose> strip = p.strip(from, to);
         const Pose a = strip.first();
         const double k = unit(s, i, from) / m.size;
-        Movement::Track t{i == root && p.role.isEmpty() ? QString("body") : p.role, p.name, {}, false};
+        Movement::Track t{p.kind == Part::Base ? QString("base") : i == root && p.role.isEmpty() ? QString("body") : p.role, p.name, {}, false};
         bool any = false;
         for (Pose q : strip) {
             q.pos = (q.pos - a.pos) * k;
@@ -146,6 +146,8 @@ int use(Scene* s, const Movement& m, int part, int frame, const Rate& r, double 
         for (int k : s->family(root))
             if (i < 0 && !t.name.isEmpty() && s->parts[k].name.compare(t.name, Qt::CaseInsensitive) == 0)
                 i = k;
+        if (t.role == "base") // the whole character
+            i = s->parts[root].kind == Part::Base ? root : Character::bodyOf(*s, root);
         if (i < 0 && t.role == "body")
             i = root;
         if (i < 0 || s->parts[i].locked || moved.contains(i) || t.steps.isEmpty())

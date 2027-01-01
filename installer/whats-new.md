@@ -1,22 +1,24 @@
-**Sound, voices, and characters that help you.** Two stages in one: everything below is new.
+**A list of everything in your scene, and backgrounds with depth.**
 
-**Sound**
-- Add music, voices and effects: drop a sound file on the window or use Sound > Add Sound. Each sound is a strip at the top of the timeline that you can move, shorten and split.
-- Set the volume and let a sound fade in and out. Hear the sound while you play or step through the animation.
-- Record your voice with a microphone while the animation plays.
-- Videos have the sound in them. A GIF can't hold sound, and the program says so.
+**Scene panel**
+- Lists the camera, characters, backgrounds, pictures and sounds. Characters and backgrounds open up to show their branches.
+- Click something in the list to select it in the picture, or click in the picture to find it in the list.
+- An eye and a lock on every row. What is locked can't be clicked or moved in the picture by accident, and you can still choose it in the list.
+- A search field, and buttons that leave out kinds of things. Drag rows to change what is in front or what hangs on what.
 
-**Talking**
-- "Make the Mouth Speak" listens to a voice and picks the mouth drawing for every frame. No mouth drawings yet? It can add a ready-made set.
-- Every mouth shape can be corrected by hand afterwards.
+**Backgrounds with several layers**
+- Scene > New Background makes one from several pictures or from a layered .psd file, with a moving preview.
+- Every layer passes at its own speed when the camera moves: far hills slowly, near bushes fast. This is the parallax effect.
+- A layer can go on sideways without an end, and clouds can drift by themselves.
+- Scene > Practice Background gives you a meadow with seven layers to try it on.
 
-**Characters**
-- Turn a head or body and change the face by dragging a dot on a board. Make your own turns and expressions by posing them once.
-- Walking, blinking, breathing and swinging hair run by themselves. What you pose by hand always wins, and each one can be turned into ordinary poses.
-- Ready movements such as jump, wave, nod and shrug, and movements of your own that you can use on other characters.
-- Outfits, and changing one color on a whole character.
-- Character > Practice Character gives you a complete one to try all of this on.
+**Camera**
+- Take the Camera tool (M) and drag to move past the background, go into it, or tilt. The camera has a row of its own in the timeline.
+- Ready moves: to the left, to the right, in and out, in one click.
+
+**Lessons**
+- Help > Lessons has three new ones under "Scenes and backgrounds", with practice files included.
 
 Your projects from earlier versions open as before. Once saved here, they need this version or a newer one.
 
-**Not tried on a real PC yet.** Automatic checks ran on a Windows machine at GitHub that has no speakers and no microphone. Nobody has listened to the playback or recorded a voice with it. The mouth shapes were checked with a voice made by a computer, not with a person's.
+**Not tried on a real PC yet.** Everything was checked by automatic tests only. Layered .psd files were tried with small files of our own, not with files from Photoshop or other programs.

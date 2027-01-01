@@ -81,6 +81,68 @@ void drawBent(QPainter& p, const Drawing& d, const Bend& b, const Pose& q, const
     p.restore();
 }
 
+// The picture over and over, to the left and right as far as anything can be seen. In one go, or thin lines would show where two meet.
+constexpr int kEdge = 3;
+void drawEndless(QPainter& p, const Drawing& d, const QTransform& t, double opacity, bool mirrored)
+{
+    if (opacity <= 0)
+        return;
+    int level = 0;
+    QImage img = d.reduced(drawnScale(t * p.transform()), &level);
+    const QSize one = img.size();
+    { // Once (or with its mirror image next to it), with its upper and lower edge a little further: else the lower edge would shine through above
+        static QMutex lock;
+        static QCache<QString, QImage> cache(256 * 1024); // KB
+        const QString key = d.id + (mirrored ? "/m" : "/") + QString::number(level);
+        QMutexLocker l(&lock);
+        if (const QImage* have = cache.object(key)) {
+            img = *have;
+        } else {
+            QImage tile(one.width() * (mirrored ? 2 : 1), one.height() + 2 * kEdge, QImage::Format_ARGB32_Premultiplied);
+            if (tile.isNull())
+                return;
+            QImage both = img;
+            if (mirrored) {
+                both = QImage(one.width() * 2, one.height(), QImage::Format_ARGB32_Premultiplied);
+                both.fill(Qt::transparent);
+                QPainter q(&both);
+                q.drawImage(0, 0, img);
+                q.drawImage(one.width(), 0, img.mirrored(true, false));
+            }
+            for (int y = 0; y < tile.height(); ++y)
+                std::copy_n(reinterpret_cast<const QRgb*>(both.constScanLine(std::clamp(y - kEdge, 0, one.height() - 1))), tile.width(), reinterpret_cast<QRgb*>(tile.scanLine(y)));
+            img = tile;
+            cache.insert(key, new QImage(img), int(img.sizeInBytes() / 1024) + 1);
+        }
+    }
+    bool ok = false;
+    const QTransform back = (t * p.transform()).inverted(&ok);
+    if (!ok)
+        return;
+    QRectF seen(0, 0, p.device()->width(), p.device()->height());
+    if (p.hasClipping())
+        seen &= p.transform().mapRect(p.clipBoundingRect());
+    seen = back.mapRect(seen);
+    const double w = d.image.width() * (mirrored ? 2.0 : 1.0), high = double(d.image.height()) / one.height();
+    const QRectF area(seen.left() - 2, d.at.y(), seen.width() + 4, d.image.height());
+    if (area.width() <= 0 || area.height() <= 0)
+        return;
+    // Counted from the copy that is seen first, so the numbers stay small
+    const double start = d.at.x() + std::floor((area.left() - d.at.x()) / w) * w;
+    QBrush brush(img);
+    QTransform in;
+    in.translate(start, d.at.y() - kEdge * high);
+    in.scale(w / img.width(), high);
+    brush.setTransform(in);
+    p.save();
+    p.setTransform(t, true);
+    p.setOpacity(p.opacity() * opacity);
+    p.setRenderHint(QPainter::SmoothPixmapTransform);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.fillRect(area, brush);
+    p.restore();
+}
+
 void drawAny(QPainter& p, const Part& part, const Pose& q, const QTransform& t, double strength, bool plain, const QColor& tint = {})
 {
     if (q.drawing < 0 || q.drawing >= part.drawings.size() || part.drawings[q.drawing]->empty())
@@ -89,6 +151,8 @@ void drawAny(QPainter& p, const Part& part, const Pose& q, const QTransform& t, 
     const double opacity = std::clamp(q.opacity, 0.0, 1.0) * strength;
     if (!plain && Bending::isBent(part.bend, q))
         drawBent(p, d, part.bend, q, t, opacity, tint);
+    else if (!plain && part.repeat != Part::Once && !tint.isValid())
+        drawEndless(p, d, t, opacity, part.repeat == Part::Mirrored);
     else
         drawPart(p, d, t, opacity, tint);
 }
@@ -116,7 +180,11 @@ QList<Ghost> ghosts(const Scene& s, const Stand& now, int part, int frame, int b
                 break;
             if (!p.visible(f))
                 continue;
-            const Stand t = s.stand(f);
+            Stand t = s.stand(f, true, true, false);
+            if (!now.cam.isEmpty()) { // as the camera sees it now: the faint copies show how the part moves, not the camera
+                t.cam = now.cam;
+                s.place(&t);
+            }
             bool seen = p.visible(frame) && sameLook(now.pose[part], now.to[part], t.pose[part], t.to[part]);
             for (const Ghost& g : std::as_const(found))
                 seen = seen || sameLook(g.pose, g.to, t.pose[part], t.to[part]);
@@ -192,7 +260,11 @@ int partAt(const Scene& s, int frame, const QPointF& at, const QSet<QString>& on
             continue;
         const Drawing* d = part.drawing(frame);
         bool ok = false;
-        const QPointF q = now.to[i].inverted(&ok).map(at);
+        QPointF q = now.to[i].inverted(&ok).map(at);
+        if (d && part.repeat != Part::Once && !Bending::isBent(part.bend, now.pose[i])) {
+            const double w = d->image.width(), x = (q.x() - d->at.x()) / w, copy = std::floor(x);
+            q.rx() = d->at.x() + w * (part.repeat == Part::Mirrored && qint64(copy) % 2 ? 1 - (x - copy) : x - copy);
+        }
         if (d && ok && drawnAt(*d, part.bend, now.pose[i], q))
             return i;
     }

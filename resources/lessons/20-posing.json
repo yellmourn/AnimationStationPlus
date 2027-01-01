@@ -1,0 +1,44 @@
+{
+ "group": "Posing and timing",
+ "lessons": [
+  {"id": "turn", "title": "Turn, stretch and fade", "minutes": 4, "scene": "balloon",
+   "about": "Everything you can do to a part with the mouse and in the Pose panel.",
+   "steps": [
+    ["Drag the round handle above the balloon to turn it. With Shift it turns in steps.", "part:Balloon", "change:Turn"],
+    ["Drag a corner to make it larger or smaller.", "part:Balloon", "change:Resize"],
+    ["Drag the handle in the middle of a side. That stretches it in one direction.", "part:Balloon", "change:Resize"],
+    ["*Opacity* in the Pose panel makes it see-through. Type 50 and press Enter.", "control:pose/Opacity", "change:Opacity"],
+    ["The cross is the turning point: the spot a part turns around. Take the {tool:tool-pivot} to move it.", "tool:tool-pivot", "tool:tool-pivot"],
+    ["Drag the cross down to the basket.", "part:Balloon", "change:Move Turning Point"],
+    ["Take the {tool:tool-pose} again.", "tool:tool-pose", "tool:tool-pose"],
+    ["Turn the balloon once more. Now it swings around its basket.", "part:Balloon", "change:Turn"],
+    ["Press *Reset Pose* to have it as it was.", "control:pose/Reset Pose", "change:Reset Pose"]
+   ]},
+  {"id": "between", "title": "Between two poses", "minutes": 5, "scene": "ball",
+   "about": "Let a ball fall and bounce back: in-between poses, copies, and the way from one pose to the next.",
+   "steps": [
+    ["The ball is at the top in frame 1 and on the ground in frame 11. Go to frame 6, in the middle.", "frame:6", "frame:6"],
+    ["Drag the slider *In between*. It makes a pose between the two: to the left it is more like the one before, to the right more like the one after.", "control:pose/In between", "change:In-between Pose"],
+    ["Go back to frame 1.", "frame:1", "frame:1"],
+    ["Copy this pose with {keys:copy}.", "menu:copy", "command:copy"],
+    ["Go to frame 21.", "frame:21", "frame:21"],
+    ["Paste it with {keys:paste}. The ball comes back up.", "menu:paste", "change:Paste Pose"],
+    ["Choose all frames with {keys:choose-all}. What you change now happens in all of them.", "menu:choose-all", "range"],
+    ["Set *To next pose* to *Move there evenly*.", "control:pose/To the next pose", "change:Way to Next Pose"],
+    ["Play it with the space bar.", "command:play", "playing"],
+    ["Stop it, and go to frame 11. A ball is fast when it hits the ground, so it should start slowly and come to the ground at full speed.", "frame:11", "frame:11"],
+    ["Press {keys:choose-none}, go to frame 1 and set *To next pose* to *Start slowly*.", "control:pose/To the next pose", "change:Way to Next Pose"],
+    ["Want to change every single frame by hand? {menu:to-frames} gives each of them a pose of its own.", "menu:to-frames", "change:Turn into Frames"]
+   ]},
+  {"id": "repeat", "title": "Slower, faster, again", "minutes": 3, "scene": "flying",
+   "about": "Add frames, take frames out, and let a movement happen several times.",
+   "steps": [
+    ["Go to frame 6.", "frame:6", "frame:6"],
+    ["Press {keys:frame-insert} a few times. Each press adds a frame here, so the balloon takes longer.", "menu:frame-insert", "change:Insert Frame"],
+    ["{keys:frame-remove} takes the frame out that you are in.", "menu:frame-remove", "change:Take Out Frames"],
+    ["Hold Shift and drag over some frames in the balloon's row, for example from 1 to 12.", "row:Balloon", "range"],
+    ["Now use {menu:repeat} and press OK. The movement happens again and again.", "menu:repeat", "change:Repeat Frames"],
+    ["Play it.", "command:play", "playing"]
+   ]}
+ ]
+}

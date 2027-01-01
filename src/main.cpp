@@ -26,12 +26,14 @@ int main(int argc, char** argv)
     std::unique_ptr<Splash> splash;
     if (QSettings().value("view/intro", true).toBool()) {
         splash = std::make_unique<Splash>();
-        splash->say("Colors and icons");
         splash->show();
     }
     std::unique_ptr<MainWindow> window;
     const QString recovery = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/Recovery";
     auto begin = [&] {
+        const QStringList args = app.arguments();
+        const bool file = args.size() > 1 && QFileInfo::exists(args[1]);
+        window->showHome(!file);
         window->show();
         QApplication::setQuitOnLastWindowClosed(true);
         if (splash) {
@@ -39,19 +41,16 @@ int main(int argc, char** argv)
             splash.release()->deleteLater();
         }
         window->activateWindow();
-        const QStringList args = app.arguments();
         // After the window has been drawn
-        QTimer::singleShot(0, window.get(), [&window, args] {
+        QTimer::singleShot(0, window.get(), [&window, args, file] {
             window->offerRecovery();
-            if (args.size() > 1 && QFileInfo::exists(args[1]))
+            if (file)
                 window->openFile(args[1]);
         });
     };
     // In steps, with the animation getting its turn in between.
     QTimer::singleShot(120, &app, [&] {
         Theme::set(QSettings().value("view/dark", true).toBool());
-        if (splash)
-            splash->say("The window");
         QTimer::singleShot(120, &app, [&] {
             window = std::make_unique<MainWindow>(recovery);
             if (!splash)

@@ -12,12 +12,12 @@
 #include <memory>
 
 // The picture in the middle: shows the frame and has the tools for posing (Canvas.cpp), drawing and cutting (CanvasDraw.cpp),
-// bending and pulling limbs (CanvasRig.cpp).
+// bending and pulling limbs (CanvasRig.cpp), and has the bones of a character (CanvasBones.cpp).
 class Canvas : public QWidget
 {
     Q_OBJECT
 public:
-    enum Tool { Pose, Pivot, Hand, Zoom, Brush, Pencil, Eraser, Fill, Pick, Cut, Trace, Bend, Reach };
+    enum Tool { Pose, Pivot, Hand, Zoom, Brush, Pencil, Eraser, Fill, Pick, Cut, Trace, Bend, Reach, Bone, Joint, Weights, Camera };
     struct Settings {
         bool move = true, turn = true, resize = true; // which handles work
         bool keepShape = true, snap = false;
@@ -32,6 +32,9 @@ public:
         bool setUp = false;            // bones: placing joints instead of bending
         bool other = false;            // elbow or knee to the other side
         bool keepAngle = true;         // the hand keeps its angle when it is pulled
+        bool bones = true;             // show the bones of characters
+        bool rest = false;             // a character is being set up: clicks take pictures, bones are only moved with their own tools
+        bool evenly = true;            // weights: both sides of a bone together
     };
     explicit Canvas(Document* doc, QWidget* parent = nullptr);
 
@@ -44,6 +47,8 @@ public:
     double zoom() const { return m_zoom; }
     void setZoom(double z, QPointF around = {-1, -1});
     void fit();
+    void show(const QRectF& area); // brings this part of the picture into view, as large as it fits
+    using QWidget::show;
     QTransform view() const;     // from the picture to the window (used by the checks too)
     QPointF handle(int i) const; // window position: 0-7 around the picture from the top left, 8 = turn, 9 = turning point
     void refresh();              // something in the picture looks different
@@ -55,7 +60,18 @@ public:
     QPointF jointAt(int i) const; // window position of a grid point, pin or joint
     void changeBrushSize(double factor);
 
+    // Bones (CanvasBones.cpp). Window positions are used by the checks too.
+    QLineF boneLine(int part) const;
+    int boneNear(const QPointF& at, bool* tip = nullptr) const; // the bone under the mouse, and whether it is held at its end
+    QPointF baseMark(int part) const;    // the ring at the feet of a character
+    QPointF limitMark(int which) const;  // ends of the arc that shows how far the selected bone turns: 0 least, 1 most
+    int weightPicture() const;           // the picture whose weights show, -1 = none
+    int weightPoint() const { return m_weight; } // and the point of its bend where the chosen bone ends
+    void setWeightBone(const QString& bone);
+    QPointF weightMark(int i) const;     // left at the start and end of the bone, right at the start and end
+
 signals:
+    void weightChanged();
     void zoomChanged();
     void toolChanged();
     void colorPicked(const QColor& c);
@@ -81,7 +97,7 @@ protected:
     void dropEvent(QDropEvent* e) override;
 
 private:
-    enum Drag { None, Pan, Move, Turn, Resize, MovePivot, Draw, CutLine, MoveGhost, BendPoint, Pull };
+    enum Drag { None, Pan, Move, Turn, Resize, MovePivot, Draw, CutLine, MoveGhost, BendPoint, Pull, NewBone, MoveJoint, MoveLimit, MoveWeight, MoveCamera, ZoomCamera, TurnCamera };
     bool editable() const;
     int hit(const QPointF& at) const; // handle under the mouse, -1 = none
     void updateCursor(const QPointF& at);
@@ -110,6 +126,12 @@ private:
     void drawCursor(QPainter& p);
     QRect cursorRect() const;
 
+    // The camera and what is chosen without handles (CanvasScene.cpp)
+    void dragCamera(const QPointF& at);
+    void drawCamera(QPainter& p);
+    void drawChosen(QPainter& p);
+    void nudgeCamera(const QPointF& by);
+
     // Bending
     void pressBend(QMouseEvent* e);
     void dragBend(const QPointF& at);
@@ -117,6 +139,17 @@ private:
     void dragPull(const QPointF& at);
     void drawRig(QPainter& p);
     int nearJoint(const QPointF& at) const;
+
+    // Bones
+    QRectF frameRect() const;    // what the handles stand around: the drawing, or all of a character
+    bool pressPose(const QPointF& at, Qt::KeyboardModifiers mods); // true = it was about a bone or a base
+    void pressBones(QMouseEvent* e);
+    void dragBones(const QPointF& at, Qt::KeyboardModifiers mods);
+    void pressWeights(const QPointF& at);
+    void findWeight();
+    void drawBones(QPainter& p);
+    void drawWeights(QPainter& p);
+    Asp::Scene tinted() const;   // the scene with the weights as colors on the picture
 
     Document* m_doc;
     Tool m_tool = Pose;
@@ -147,4 +180,12 @@ private:
     QPointF m_ghostMiddle;
     int m_joint = -1;
     QPointF m_hold;
+    QString m_click;          // selected when the mouse wasn't moved
+    QString m_bone;           // the bone that is changed, or a new one starts from
+    bool m_tip = true;
+    QPointF m_boneFrom;       // in the picture
+    QString m_skin;           // the picture whose weights show
+    int m_weight = -1, m_side = 0;
+    mutable QString m_tintKey;
+    mutable Asp::DrawingPtr m_tint;
 };

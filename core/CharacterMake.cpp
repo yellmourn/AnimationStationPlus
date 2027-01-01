@@ -49,8 +49,11 @@ void put(Control* c, const Look& l)
 
 bool makeTurn(Scene* s, int root, int frame, QString* error)
 {
+    root = pictureOf(*s, root);
+    if (root < 0)
+        return fail(error, "There is no picture on this bone yet.");
     const Part& head = s->parts[root];
-    const Stand st = s->stand(frame, false, false);
+    const Stand st = s->stand(frame, false, false, false);
     const QRectF box = boxOf(head);
     QList<int> on;
     for (int i : s->family(root))
@@ -110,6 +113,8 @@ bool makeTurn(Scene* s, int root, int frame, QString* error)
 
 bool makeFaces(Scene* s, int root, int frame, QString* error)
 {
+    if (const int picture = pictureOf(*s, root); picture >= 0)
+        root = picture;
     const int mouth = find(*s, root, "mouth");
     QList<int> eyes, brows;
     for (const char* r : {"eye-l", "eye-r", "eyes"})
@@ -122,7 +127,7 @@ bool makeFaces(Scene* s, int root, int frame, QString* error)
         return fail(error, "No eyes, eyebrows or mouth were found. Press \"Who Is Who\" and tell which part is which.");
     if (mouth >= 0 && s->parts[mouth].bend.kind == Bend::None && !boxOf(s->parts[mouth]).isEmpty())
         s->parts[mouth].bend = Bending::grid(boxOf(s->parts[mouth]), 3, 2);
-    const Stand st = s->stand(frame, false, false);
+    const Stand st = s->stand(frame, false, false, false);
     Control& c = s->controls[control(s, root, Control::Face)];
     const double size = boxOf(s->parts[root]).height();
     const struct {

@@ -1,0 +1,68 @@
+{
+ "group": "First steps",
+ "lessons": [
+  {"id": "look", "title": "Find your way around", "minutes": 3, "scene": "flying",
+   "about": "Play an animation, go through its frames, look closer, and take back a mistake.",
+   "steps": [
+    ["This is a practice animation, so you can't break anything. The tools are beside the picture, and the panels on the right hold the settings.", "tools", ""],
+    ["Play it: press the button at the top, or the space bar.", "command:play", "playing"],
+    ["Press the space bar again to stop.", "command:play", "stopped"],
+    ["The timeline shows every frame. Click the numbers at the top of it, at frame 5, to go there.", "frame:5", "frame:5"],
+    ["Go one frame on with {keys:next}, or one back with {keys:prev}.", "command:next", "frame"],
+    ["Turn the mouse wheel over the picture to come closer.", "canvas", "zoom"],
+    ["Take the {tool:tool-hand} and drag to move your view. The middle mouse button does that with every tool.", "tool:tool-hand", "view"],
+    ["Press {keys:zoom-fit} to see the whole picture again. It is in {menu:zoom-fit}.", "menu:zoom-fit", "command:zoom-fit"],
+    ["Take the {tool:tool-pose}. It moves and turns things.", "tool:tool-pose", "tool:tool-pose"],
+    ["Drag the balloon somewhere else.", "part:Balloon", "change:Move"],
+    ["Take that back with {keys:undo}.", "command:undo", "undo"],
+    ["One more thing: the line of text below the picture tells what you can do with the tool you hold.", "", ""]
+   ]},
+  {"id": "animate", "title": "Make something move", "minutes": 4, "scene": "balloon",
+   "about": "Let a balloon fly across the picture. This is the heart of the whole program.",
+   "steps": [
+    ["Drag the balloon to the lower left corner. That is where it stands in frame 1. We call this a pose.", "part:Balloon", "change:Move"],
+    ["Now go to frame 12: click the numbers at the top of the timeline.", "frame:12", "frame:12"],
+    ["Drag the balloon to the top of the picture. A new square appears in the timeline: every square is a pose.", "part:Balloon", "change:Move"],
+    ["Go to frame 24.", "frame:24", "frame:24"],
+    ["Drag the balloon to the right side.", "part:Balloon", "change:Move"],
+    ["Play it with the space bar. The balloon jumps from pose to pose.", "command:play", "playing"],
+    ["Stop it.", "command:play", "stopped"],
+    ["Now let it fly smoothly. Hold Shift and drag over the row of the balloon, from frame 1 to frame 24. That chooses all these frames.", "row:Balloon", "range"],
+    ["Set *To next pose* in the Pose panel to *Start and end slowly*.", "control:pose/To the next pose", "change:Way to Next Pose"],
+    ["Play it again.", "command:play", "playing"],
+    ["Stop it, then drag a square in the timeline to another frame. The balloon gets there sooner or later.", "row:Balloon", "change:Move Pose"]
+   ]},
+  {"id": "pictures", "title": "Bring in your own pictures", "minutes": 4, "scene": "blank", "files": "pictures",
+   "about": "Put pictures from your computer into an animation. We have two for you to practice with.",
+   "steps": [
+    ["Press *Import Picture*. The window opens in our practice files. Pick *Sky* and open it.", "command:import", "change:Import Picture|Import Pictures"],
+    ["The sky is a part now, with a row of its own in the timeline. Click the lock in that row, so the sky stays where it is.", "row:Sky", "change:Lock Part"],
+    ["Import *Balloon* the same way. With your own pictures you can also drag the files from a folder onto the picture.", "command:import", "change:Import Picture|Import Pictures"],
+    ["It is a bit large. Drag one of its corners toward the middle.", "part:Balloon", "change:Resize"],
+    ["Double-click its name in the timeline, type another one and press Enter.", "row:Balloon", "change:Rename Part"],
+    ["Pictures for cut-out animation need a see-through background. PNG files can have that, JPG files can't.", "", ""]
+   ]},
+  {"id": "save", "title": "Save it and make a GIF", "minutes": 4, "scene": "flying",
+   "about": "Keep your project, and turn it into a file you can send to others.",
+   "steps": [
+    ["Press {keys:save}, give the project a name and press *Save*. It gets a folder of its own in your Documents. You can delete that folder later.", "command:save", "event:saved"],
+    ["Change something: drag the balloon a little.", "part:Balloon", "change:Move"],
+    ["Press {keys:save} again. This time it asks nothing.", "command:save", "event:saved"],
+    ["Now press *Save GIF or Video*. Keep *Animated GIF*, press *Save*, and choose where it goes.", "control:top/Save GIF or Video", "event:exported"],
+    ["For a film or anything with sound, choose *Video (MP4)* in that window instead. A GIF can't hold sound.", "control:top/Save GIF or Video", ""],
+    ["If the computer ever crashes: unsaved work is kept once a minute, and the program offers it to you the next time it starts.", "", ""]
+   ]},
+  {"id": "timeline", "title": "Use the timeline", "minutes": 5, "scene": "flying",
+   "about": "What is in front, when it shows, how long it all takes.",
+   "steps": [
+    ["Every row is a part. The top row is in front. Drag the name *Sky* above the name *Balloon*.", "row:Sky", "change:Change Order"],
+    ["The sky covers the balloon. Take it back with {keys:undo}.", "command:undo", "undo"],
+    ["Click the eye in the balloon's row to hide it. Hidden parts aren't in the finished GIF or video either.", "row:Balloon", "change:Hide Part"],
+    ["Click the eye again to bring it back.", "row:Balloon", "change:Show Part"],
+    ["The bar in the row shows when the part is on screen. Drag its right end to the left: the balloon goes away sooner.", "row:Balloon", "change:Part Disappears"],
+    ["The animation ends at the blue-green line. Go to the very top of the timeline and drag that line to the right, to make it longer.", "frame:24", "change:Length of Animation"],
+    ["*Stop* at the top tells where playing starts over. Type 12 there and press Enter.", "control:top/Stop", "change:Loop Stop"],
+    ["How many frames a second? Use {menu:speed} and choose 24. *Keep the movement the same length* gives you twice as many frames for the same movement.", "menu:speed", "change:Speed"]
+   ]}
+ ]
+}

@@ -1,5 +1,6 @@
 #include "Timeline.h"
 
+#include "Rig.h"
 #include "Theme.h"
 
 #include <QColorDialog>
@@ -36,7 +37,11 @@ Timeline::Timeline(Document* doc, QWidget* parent) : QWidget(parent), m_doc(doc)
         showFrame(m_doc->frame());
         update();
     });
-    connect(doc, &Document::selectionChanged, this, qOverload<>(&QWidget::update));
+    connect(doc, &Document::selectionChanged, this, [this] {
+        if (!m_folded.isEmpty()) // (later: a click is still being worked on)
+            QMetaObject::invokeMethod(this, &Timeline::rebuild, Qt::QueuedConnection);
+        update();
+    });
     connect(doc, &Document::rangeChanged, this, qOverload<>(&QWidget::update));
     connect(Theme::notifier(), &Theme::Notifier::changed, this, qOverload<>(&QWidget::update));
     rebuild();
@@ -66,10 +71,15 @@ void Timeline::setFrameWidth(int px)
 void Timeline::rebuild()
 {
     m_rows.clear();
+    if (!m_doc->scene().camera.keys.isEmpty() || m_doc->cameraSelected())
+        m_rows.append({-1, kCamera});
     for (int t = 0; t < m_doc->scene().sounds.size(); ++t) // (on top: a character has so many rows that nobody would find them below)
         m_rows.append({-1, kSound + t});
     const auto& parts = m_doc->scene().parts;
     for (int i = 0; i < parts.size(); ++i) {
+        if (!m_folded.isEmpty() && parts[i].kind != Part::Base && i != m_doc->selected())
+            if (const int b = Rig::baseOf(m_doc->scene(), i); b >= 0 && m_folded.contains(parts[b].id))
+                continue;
         m_rows.append({i, -1});
         const auto& boards = m_doc->scene().controls;
         for (int b = 0; b < boards.size(); ++b)
@@ -83,11 +93,17 @@ void Timeline::rebuild()
     update();
 }
 
+void Timeline::fold(const QString& base, bool on)
+{
+    on ? void(m_folded.insert(base)) : void(m_folded.remove(base));
+    rebuild();
+}
+
 const Control* Timeline::board(int r) const
 {
     return r >= 0 && m_rows[r].value >= kBoard && m_rows[r].value < kSound ? &m_doc->scene().controls[m_rows[r].value - kBoard] : nullptr;
 }
-int Timeline::track(int r) const { return r >= 0 && m_rows[r].value >= kSound ? m_rows[r].value - kSound : -1; }
+int Timeline::track(int r) const { return r >= 0 && m_rows[r].value >= kSound && m_rows[r].value < kCamera ? m_rows[r].value - kSound : -1; }
 
 int Timeline::clipAt(int t, int x) const
 {
@@ -111,6 +127,14 @@ QPoint Timeline::boardPoint(int c, int frame) const
 {
     for (int r = 0; r < m_rows.size(); ++r)
         if (m_rows[r].value == kBoard + c)
+            return {xOf(frame) + m_fw / 2, yOf(r) + kRow / 2};
+    return {};
+}
+
+QPoint Timeline::cameraPoint(int frame) const
+{
+    for (int r = 0; r < m_rows.size(); ++r)
+        if (camera(r))
             return {xOf(frame) + m_fw / 2, yOf(r) + kRow / 2};
     return {};
 }
@@ -234,6 +258,33 @@ void Timeline::paintSound(QPainter& p, int r, int y)
     p.drawText(box, Qt::AlignVCenter | Qt::AlignRight, kinds[t.kind]);
 }
 
+void Timeline::paintCamera(QPainter& p, int y)
+{
+    const auto& k = Theme::c();
+    const auto& keys = m_doc->scene().camera.keys;
+    const int right = m_v->x(), bottom = m_h->y();
+    p.setClipRect(kLeft, kHead, right - kLeft, bottom - kHead);
+    const int d = std::clamp(m_fw - 4, 3, 9);
+    for (int i = 0; i < keys.size(); ++i) {
+        const int x = xOf(keys[i].frame) + (m_fw - d) / 2 - 1, m = y + kRow / 2 - 1;
+        if (i + 1 < keys.size() && keys[i].move != Pose::Hold) {
+            p.setPen(QPen(k.accent, 2));
+            p.drawLine(x + d, m, xOf(keys[i + 1].frame) + m_fw / 2 - 5, m);
+        }
+        p.setPen(k.keyEdge);
+        p.setBrush(k.accent);
+        p.drawRect(x, y + (kRow - d) / 2 - 1, d, d);
+    }
+    p.setClipRect(0, kHead, kLeft - 2, bottom - kHead);
+    p.fillRect(0, y, kLeft, kRow, m_doc->cameraSelected() ? k.accentSoft : k.panel);
+    p.drawPixmap(4 + 4 * kIcon + 3, y + (kRow - 16) / 2, Theme::pixmap("camera", 16, k.accent, devicePixelRatioF()));
+    const QRect box(4 + 6 * kIcon, y, kLeft - 4 - 6 * kIcon - 8, kRow);
+    p.setPen(k.text);
+    p.drawText(box, Qt::AlignVCenter, "Camera");
+    const Camera::Key now = m_doc->scene().camera.at(m_doc->frame());
+    p.drawText(box, Qt::AlignVCenter | Qt::AlignRight, QString("%1, %2   %3%").arg(std::lround(now.pos.x())).arg(std::lround(now.pos.y())).arg(std::lround(now.zoom * 100)));
+}
+
 void Timeline::paintBoard(QPainter& p, int r, int y)
 {
     const auto& k = Theme::c();
@@ -301,7 +352,7 @@ void Timeline::paintEvent(QPaintEvent*)
         if (m_rows[r].value >= kBoard) {
             p.setClipRect(kLeft, kHead, right - kLeft, bottom - kHead);
             grid(y, kRow);
-            track(r) >= 0 ? paintSound(p, r, y) : paintBoard(p, r, y);
+            camera(r) ? paintCamera(p, y) : track(r) >= 0 ? paintSound(p, r, y) : paintBoard(p, r, y);
             p.setClipRect(0, kHead, right, bottom - kHead);
             p.setPen(k.line);
             p.drawLine(0, y + kRow - 1, right, y + kRow - 1);
@@ -359,6 +410,14 @@ void Timeline::paintEvent(QPaintEvent*)
                 p.drawLine(b - 3, m - 3, b, m);
                 p.drawLine(b - 3, m + 3, b, m);
             }
+        if (value < 0 && m_folded.contains(part.id)) { // where anything of the folded character has a pose
+            QColor soft = k.key;
+            soft.setAlphaF(0.4f);
+            for (int i : s.family(m_rows[r].part))
+                for (const Pose& q : s.parts[i].poses)
+                    if (q.frame >= first && q.frame <= last)
+                        p.fillRect(QRect(xOf(q.frame) + m_fw / 2 - 2, y + kRow / 2 - 2, 3, 3), soft);
+        }
         for (int i = 0; i < part.poses.size(); ++i) {
             const Pose& q = part.poses[i];
             if (q.frame < first || q.frame > last)
@@ -380,7 +439,10 @@ void Timeline::paintEvent(QPaintEvent*)
             icon(part.hidden ? "eye-off" : "eye", 0, y, !part.hidden);
             icon("solo", 1, y, m_doc->solo.contains(part.id), true);
             icon(part.locked ? "lock" : "unlock", 2, y, part.locked);
-            icon("onion", 3, y, part.onion);
+            if (part.kind == Part::Picture)
+                icon("onion", 3, y, part.onion);
+            else
+                icon(part.kind == Part::Bone ? "bone" : "person", 3, y, true, part.kind == Part::Base);
             p.setPen(k.line);
             p.setBrush(part.color);
             p.drawRect(4 + 4 * kIcon + 5, y + 6, 12, 12);
@@ -388,7 +450,7 @@ void Timeline::paintEvent(QPaintEvent*)
             p.setPen(Qt::NoPen);
             p.setBrush(k.text);
             p.setRenderHint(QPainter::Antialiasing);
-            p.drawPolygon(m_open.contains(part.id) ? QPolygon({{ax - 4, ay - 2}, {ax + 4, ay - 2}, {ax, ay + 3}}) : QPolygon({{ax - 2, ay - 4}, {ax - 2, ay + 4}, {ax + 3, ay}}));
+            p.drawPolygon((part.kind == Part::Base ? !m_folded.contains(part.id) : m_open.contains(part.id)) ? QPolygon({{ax - 4, ay - 2}, {ax + 4, ay - 2}, {ax, ay + 3}}) : QPolygon({{ax - 2, ay - 4}, {ax - 2, ay + 4}, {ax + 3, ay}}));
             p.setRenderHint(QPainter::Antialiasing, false);
             p.setPen(part.locked || part.hidden ? k.muted : k.text);
             const QRect box(4 + 6 * kIcon, y, kLeft - 4 - 6 * kIcon - 8, kRow);
@@ -502,6 +564,18 @@ void Timeline::paintEvent(QPaintEvent*)
 void Timeline::toggle(int part, int which)
 {
     const Part& now = m_doc->scene().parts[part];
+    const bool all = now.kind == Part::Base; // what is done to a base is done to the whole character
+    const QList<int> family = all ? m_doc->scene().family(part) : QList<int>{part};
+    if (which == 1 && all) {
+        const bool on = !m_doc->solo.contains(now.id);
+        for (int i : family)
+            on ? void(m_doc->solo.insert(m_doc->scene().parts[i].id)) : void(m_doc->solo.remove(m_doc->scene().parts[i].id));
+        return m_doc->soloChanged();
+    }
+    if (which == 5 && all)
+        return fold(now.id, !m_folded.contains(now.id));
+    if (which == 3 && now.kind != Part::Picture)
+        return m_doc->select(now.id);
     if (which == 1) {
         if (!m_doc->solo.remove(now.id))
             m_doc->solo.insert(now.id);
@@ -516,9 +590,13 @@ void Timeline::toggle(int part, int which)
     Part& p = next.scenes[0].parts[part];
     if (which == 0) {
         p.hidden = !p.hidden;
+        for (int i : family)
+            next.scenes[0].parts[i].hidden = p.hidden;
         m_doc->apply(next, p.hidden ? "Hide Part" : "Show Part");
     } else if (which == 2) {
         p.locked = !p.locked;
+        for (int i : family)
+            next.scenes[0].parts[i].locked = p.locked;
         m_doc->apply(next, p.locked ? "Lock Part" : "Unlock Part");
     } else if (which == 3) {
         p.onion = !p.onion;
@@ -555,6 +633,7 @@ void Timeline::mousePressEvent(QMouseEvent* e)
             m_drag = Length;
         else if (e->modifiers() & Qt::ShiftModifier) {
             m_drag = Range;
+            m_shiftAt = 0;
             m_doc->setRange(f, f);
         } else {
             m_drag = Scrub;
@@ -572,6 +651,16 @@ void Timeline::mousePressEvent(QMouseEvent* e)
         return;
     }
     const int part = m_rows[r].part;
+    if (camera(r)) {
+        m_doc->select(Document::kCamera);
+        emit cameraWanted();
+        if (at.x() < kLeft)
+            return;
+        m_doc->setRange(0, 0);
+        m_doc->setFrame(f);
+        m_drag = e->button() == Qt::LeftButton && m_doc->scene().camera.hasKey(f) ? MoveCamera : Scrub;
+        return;
+    }
     if (const int t = track(r); t >= 0) {
         const SoundTrack& row = m_doc->scene().sounds[t];
         if (at.x() < kLeft) {
@@ -635,6 +724,7 @@ void Timeline::mousePressEvent(QMouseEvent* e)
         m_doc->select(p.id);
         m_fromFrame = more ? (m_doc->rangeFrom() ? (f < m_doc->rangeFrom() ? m_doc->rangeTo() : m_doc->rangeFrom()) : m_doc->frame()) : f;
         m_drag = Range;
+        m_shiftAt = f;
         m_doc->setRange(m_fromFrame, f);
         return;
     }
@@ -683,8 +773,13 @@ void Timeline::mouseMoveEvent(QMouseEvent* e)
     const int f = std::clamp(frameAt(at.x()), 1, m_doc->scene().length);
     if (m_drag == Scrub)
         return m_doc->setFrame(f);
-    if (m_drag == Range)
+    if (m_drag == Range) {
+        if (m_shiftAt && f != m_shiftAt) { // dragging chooses what was dragged over, only a click goes on from where one was
+            m_fromFrame = m_shiftAt;
+            m_shiftAt = 0;
+        }
         return m_doc->setRange(m_fromFrame, f);
+    }
     const int edge = int(std::lround(double(at.x() - kLeft + m_h->value()) / m_fw)) + 1; // nearest line: the one before this frame
     if (m_drag == Before || m_drag == After) {
         const int now = m_doc->frame();
@@ -700,10 +795,11 @@ void Timeline::mouseMoveEvent(QMouseEvent* e)
     m_moved = true;
     if (m_drag == Reorder) {
         int r = rowAt(std::max(kHead, at.y()));
-        while (track(r) >= 0 && r + 1 < m_rows.size())
+        while (r >= 0 && m_rows[r].part < 0 && r + 1 < m_rows.size())
             ++r; // the first part
         m_dropOn = -1;
-        const bool above = track(rowAt(std::max(kHead, at.y()))) >= 0;
+        const int under = rowAt(std::max(kHead, at.y()));
+        const bool above = under >= 0 && m_rows[under].part < 0;
         m_dropAt = r < 0 ? int(m_doc->scene().parts.size()) : m_rows[r].part;
         if (!above && r >= 0 && m_rows[r].value < 0 && std::abs(at.y() - yOf(r) - kRow / 2) <= 6 && m_doc->scene().parts[m_rows[r].part].id != m_part) {
             m_dropOn = m_rows[r].part; // right on another part: attach
@@ -738,6 +834,18 @@ void Timeline::mouseMoveEvent(QMouseEvent* e)
         else
             s.trimClip(t, c, was.start, edge - 1, next.rate);
         return m_doc->preview(next);
+    }
+    if (m_drag == MoveCamera) {
+        auto& keys = s.camera.keys;
+        Camera::Key q;
+        for (const Camera::Key& key : std::as_const(keys))
+            if (key.frame == m_fromFrame)
+                q = key;
+        q.frame = f;
+        keys.removeIf([&](const Camera::Key& o) { return o.frame == m_fromFrame || o.frame == f; });
+        keys.insert(std::lower_bound(keys.begin(), keys.end(), q, [](const Camera::Key& a, const Camera::Key& b) { return a.frame < b.frame; }), q);
+        m_doc->preview(next);
+        return m_doc->setFrame(f);
     }
     if (m_drag == MoveKey) {
         for (Control& c : s.controls)
@@ -805,12 +913,24 @@ void Timeline::mouseReleaseEvent(QMouseEvent* e)
         auto& parts = next.scenes[0].parts;
         const int from = next.scenes[0].indexOf(m_part);
         const int to = m_dropAt > from ? m_dropAt - 1 : m_dropAt;
-        if (from >= 0 && to != from) {
+        if (from >= 0 && parts[from].kind == Part::Base) { // a whole character goes in front or behind, in its own order
+            QList<int> all = next.scenes[0].family(from);
+            std::sort(all.begin(), all.end());
+            QList<Part> taken;
+            int at = m_dropAt;
+            for (int k = int(all.size()) - 1; k >= 0; --k) {
+                taken.prepend(parts.takeAt(all[k]));
+                at -= all[k] < m_dropAt;
+            }
+            for (int k = 0; k < taken.size(); ++k)
+                parts.insert(at + k, taken[k]);
+            m_doc->apply(next, "Change Order");
+        } else if (from >= 0 && to != from) {
             parts.move(from, to);
             m_doc->apply(next, "Change Order");
         }
     } else if (m_doc->previewing()) {
-        const char* names[] = {"", "", "", "", "Length of Animation", "Move Pose", "Part Appears", "Part Disappears", "", "", "Move Sound", "Shorten Sound", "Shorten Sound", "Move Expression"};
+        const char* names[] = {"", "", "", "", "Length of Animation", "Move Pose", "Part Appears", "Part Disappears", "", "", "Move Sound", "Shorten Sound", "Shorten Sound", "Move Expression", "Camera Movement"};
         if (m_moved) {
             Project next = m_doc->project();
             if (was == MoveClip || was == ClipFirst)
@@ -936,7 +1056,9 @@ bool Timeline::event(QEvent* e)
         auto* h = static_cast<QHelpEvent*>(e);
         const int r = rowAt(h->y()), column = (h->x() - 4) / kIcon;
         QString t;
-        if (track(r) >= 0) {
+        if (camera(r)) {
+            t = h->x() < kLeft ? "Click to move the camera" : "Squares are positions of the camera. Drag one to change when it gets there.";
+        } else if (track(r) >= 0) {
             t = h->x() < 4 + kIcon ? "Mute this row. It is then left out of the video too." : h->x() < kLeft ? "Double-click to rename"
                                                                                               : "Drag to move it. Drag an end to shorten it. A mouth that speaks it goes along.";
         } else if (board(r)) {

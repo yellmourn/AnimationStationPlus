@@ -1,0 +1,13 @@
+{
+ "group": "First steps",
+ "lessons": [
+  {"id": "home", "title": "Use the home screen", "minutes": 1, "scene": "flying",
+   "about": "Where the program starts, and how you find your projects again.",
+   "steps": [
+    ["Press the house at the left end of the bar at the top. {menu:home} does the same.", "command:home", "event:home"],
+    ["The program always starts here. *New Animation* begins with an empty picture, and *Open* looks for a project on your computer.", "control:home/New Animation", ""],
+    ["Projects you save or open stand in the middle, each with a picture. One click opens a project. The cross on it only takes it off this list: the project stays on your computer.", "", ""],
+    ["Your open project is still there, with everything where it was. Press *Back to* or the Esc key.", "control:home/Back to", "event:home-left"]
+   ]}
+ ]
+}

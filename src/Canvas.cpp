@@ -1,5 +1,6 @@
 #include "Canvas.h"
 
+#include "Rig.h"
 #include "Theme.h"
 
 #include <QDragEnterEvent>
@@ -30,12 +31,14 @@ Canvas::Canvas(Document* doc, QWidget* parent) : QWidget(parent), m_doc(doc)
         const Part* p = m_doc->part();
         if (m_joint >= 0 && (!p || m_joint >= p->bend.points.size()))
             m_joint = -1;
+        findWeight();
         refresh();
     });
     connect(doc, &Document::frameChanged, this, &Canvas::refresh);
     connect(doc, &Document::selectionChanged, this, [this] {
         m_joint = -1;
         refresh();
+        findWeight();
         emit jointChanged();
     });
     settings.brush[1].kind = Paint::Brush::Pencil;
@@ -58,6 +61,7 @@ void Canvas::setTool(Tool t)
     m_line.clear();
     m_corners = false;
     m_tool = t;
+    findWeight();
     updateCursor(mapFromGlobal(QCursor::pos()));
     refresh();
     emit toolChanged();
@@ -117,6 +121,19 @@ void Canvas::fit()
     emit zoomChanged();
 }
 
+void Canvas::show(const QRectF& area)
+{
+    if (area.isEmpty())
+        return fit();
+    m_zoom = std::clamp(std::min((width() - 60) / area.width(), (height() - 60) / area.height()), 0.02, 64.0);
+    const QSizeF s = m_doc->project().size;
+    m_pan = -(area.center() - QPointF(s.width() / 2, s.height() / 2)) * m_zoom;
+    m_fit = false;
+    m_played.clear();
+    refresh();
+    emit zoomChanged();
+}
+
 void Canvas::resizeEvent(QResizeEvent*)
 {
     m_played.clear();
@@ -128,13 +145,13 @@ void Canvas::resizeEvent(QResizeEvent*)
 bool Canvas::editable() const
 {
     const Part* p = m_doc->part();
-    return p && !m_playing && !p->hidden && !p->locked && p->visible(m_doc->frame()) && p->drawing(m_doc->frame()) && !p->drawing(m_doc->frame())->empty()
+    return p && !m_playing && !p->hidden && !p->locked && p->visible(m_doc->frame()) && p->drawing(m_doc->frame()) && (p->kind != Part::Picture || !p->drawing(m_doc->frame())->empty())
         && (m_doc->solo.isEmpty() || m_doc->solo.contains(p->id));
 }
 
 QPointF Canvas::local(int i) const
 {
-    const QRectF r = m_doc->part()->drawing(m_doc->frame())->rect();
+    const QRectF r = frameRect();
     static const double x[] = {0, .5, 1, 1, 1, .5, 0, 0}, y[] = {0, 0, 0, .5, 1, 1, 1, .5};
     return {r.x() + r.width() * x[i], r.y() + r.height() * y[i]};
 }
@@ -157,7 +174,7 @@ QPointF Canvas::handle(int i) const
 
 int Canvas::hit(const QPointF& at) const
 {
-    if (!editable())
+    if (!editable() || m_doc->part()->kind == Part::Bone)
         return -1;
     auto near = [&](int i, double r) { return QLineF(handle(i), at).length() <= r; };
     if (m_tool == Pivot)
@@ -260,7 +277,7 @@ void Canvas::paintEvent(QPaintEvent* e)
         if (m_stale || m_still.size() != this->size() * devicePixelRatioF()) {
             m_still = sheet(k.desk);
             QPainter q(&m_still);
-            paintScene(q, s, o);
+            paintScene(q, m_tool == Weights ? tinted() : s, o);
             m_stale = false;
         }
         p.drawPixmap(0, 0, m_still);
@@ -273,14 +290,19 @@ void Canvas::paintEvent(QPaintEvent* e)
         p.drawText(page, Qt::AlignCenter | Qt::TextWordWrap, draws(m_tool) ? "Draw here" : "Drop a picture here, choose Import Picture above,\nor take the brush and draw");
     }
     p.setRenderHint(QPainter::Antialiasing);
+    drawChosen(p);
+    drawBones(p);
     drawHandles(p);
+    drawCamera(p);
     drawRig(p);
+    if (m_tool == Weights)
+        drawWeights(p);
     drawCursor(p);
 }
 
 void Canvas::drawHandles(QPainter& p)
 {
-    if (!editable() || (m_tool != Pose && m_tool != Pivot))
+    if (!editable() || (m_tool != Pose && m_tool != Pivot) || m_doc->part()->kind == Part::Bone)
         return;
     const QColor line("#0b8f9a");
     auto draw = [&](const QPen& pen) {
@@ -320,11 +342,11 @@ void Canvas::updateCursor(const QPointF& at)
         return setCursor(Qt::OpenHandCursor);
     if (m_tool == Brush || m_tool == Pencil || m_tool == Eraser)
         return setCursor(settings.brush[m_tool - Brush].size * brushScale() > 7 ? Qt::BlankCursor : Qt::CrossCursor); // (a circle shows its size)
-    if (m_tool == Fill || m_tool == Pick || m_tool == Cut || m_tool == Bend)
+    if (m_tool == Fill || m_tool == Pick || m_tool == Cut || m_tool == Bend || m_tool == Bone)
         return setCursor(Qt::CrossCursor);
-    if (m_tool == Trace)
+    if (m_tool == Trace || m_tool == Camera)
         return setCursor(Qt::SizeAllCursor);
-    if (m_tool == Reach)
+    if (m_tool == Reach || m_tool == Joint || m_tool == Weights)
         return setCursor(Qt::PointingHandCursor);
     if (m_tool == Zoom)
         return setCursor(Qt::CrossCursor);
@@ -362,6 +384,8 @@ void Canvas::mousePressEvent(QMouseEvent* e)
         return;
     if (m_tool == Bend)
         return pressBend(e);
+    if (m_tool == Bone || m_tool == Joint)
+        return pressBones(e);
     if (e->button() != Qt::LeftButton)
         return;
     if (m_tool == Pick || (draws(m_tool) && (e->modifiers() & Qt::AltModifier)))
@@ -387,8 +411,17 @@ void Canvas::mousePressEvent(QMouseEvent* e)
         startPull(at);
         return;
     }
+    if (m_tool == Camera) {
+        m_drag = e->modifiers() & Qt::ShiftModifier ? ZoomCamera : e->modifiers() & Qt::ControlModifier ? TurnCamera : MoveCamera;
+        m_start = m_doc->project();
+        return;
+    }
+    if (m_tool == Weights)
+        return pressWeights(at);
     m_grab = hit(at);
     if (m_grab < 0) {
+        if (m_tool == Pose && pressPose(at, e->modifiers()))
+            return;
         const QPointF q = view().inverted().map(at);
         const int under = partAt(m_doc->scene(), m_doc->frame(), q, m_doc->solo);
         if (under >= 0)
@@ -452,6 +485,10 @@ void Canvas::mouseMoveEvent(QMouseEvent* e)
         return dragBend(at);
     if (m_drag == Pull)
         return dragPull(at);
+    if (m_drag == MoveCamera || m_drag == ZoomCamera || m_drag == TurnCamera)
+        return dragCamera(at);
+    if (m_drag == NewBone || m_drag == MoveJoint || m_drag == MoveLimit || m_drag == MoveWeight)
+        return dragBones(at, e->modifiers());
     dragTo(at, e->modifiers());
 }
 
@@ -477,7 +514,7 @@ void Canvas::dragTo(const QPointF& at, Qt::KeyboardModifiers mods)
             return;
         QPointF q = back.map(to);
         if (settings.snap || (mods & Qt::ShiftModifier)) {
-            const QRectF d = part.drawing(f)->rect();
+            const QRectF d = frameRect();
             for (int h = 0; h < 9; ++h) {
                 const QPointF spot = h < 8 ? local(h) : d.center();
                 if (QLineF(outer.map(stands.matrix(part.pivot).map(spot)), at).length() < 12) {
@@ -501,7 +538,7 @@ void Canvas::dragTo(const QPointF& at, Qt::KeyboardModifiers mods)
             const QPointF mid = s.parentTransform(i, f).inverted().map(QPointF(next.size.width() / 2.0, next.size.height() / 2.0));
             Asp::Pose moved = stands;
             moved.pos += d;
-            const QPointF now = moved.matrix(part.pivot).map(QRectF(part.drawing(f)->rect()).center());
+            const QPointF now = moved.matrix(part.pivot).map(frameRect().center());
             const double reach = 8 / m_zoom;
             if (std::abs(now.x() - mid.x()) < reach)
                 p.pos.rx() += mid.x() - now.x();
@@ -518,6 +555,7 @@ void Canvas::dragTo(const QPointF& at, Qt::KeyboardModifiers mods)
         p.angle = old.angle + a;
         if (mods & Qt::ShiftModifier)
             p.angle = std::round(p.angle / 15) * 15;
+        p.angle = part.allowed(p.angle);
     } else if (m_drag == Resize) {
         // The opposite side stays where it is; with Alt the turning point does.
         const QPointF h = local(m_grab), a = mods & Qt::AltModifier ? part.pivot : local((m_grab + 4) % 8);
@@ -575,12 +613,28 @@ void Canvas::endDrag(bool keep)
     }
     if (was == None || was == Pan)
         return;
-    if (!m_doc->previewing())
+    if (!m_doc->previewing()) {
+        if (!m_click.isEmpty() && keep && !m_moved)
+            m_doc->select(m_click);
+        m_click.clear();
         return;
+    }
+    m_click.clear();
     if (!keep)
         return m_doc->cancelPreview();
-    const char* names[] = {"", "", "Move", "Turn", "Resize", "Move Turning Point", "", "", "", "Bend", "Pull Limb"};
-    m_doc->apply(m_doc->project(), names[was]);
+    const char* names[] = {"", "", "Move", "Turn", "Resize", "Move Turning Point", "", "", "", "Bend", "Pull Limb", "New Bone", "Move Joint", "Limits", "Weights", "Move Camera", "Camera Zoom", "Tilt Camera"};
+    Project next = m_doc->project();
+    if (settings.rest) { // the pictures hang on the bones as they lie now
+        Scene& s = next.scenes[0];
+        const int i = s.indexOf(m_part);
+        if (was == NewBone || was == MoveJoint)
+            Rig::reconnect(&s, std::max(0, Rig::baseOf(s, std::max(0, s.indexOf(m_bone)))), m_doc->frame());
+        else if (i >= 0 && was <= MovePivot && s.parts[i].bend.skin())
+            Rig::connect(&s, i, Rig::bonesOf(s, i), m_doc->frame());
+    }
+    m_doc->apply(next, names[was]);
+    if (was == NewBone)
+        m_doc->select(m_bone);
 }
 
 void Canvas::mouseReleaseEvent(QMouseEvent* e)
@@ -639,12 +693,23 @@ void Canvas::keyPressEvent(QKeyEvent* e)
     case Qt::Key_Down: d = {0, 1}; break;
     default: return QWidget::keyPressEvent(e);
     }
-    if (!editable() || m_drag != None)
+    if (m_drag != None)
         return;
     if (e->modifiers() & Qt::ShiftModifier)
         d *= 10;
+    if (m_tool == Camera)
+        return nudgeCamera(d);
+    if (!editable())
+        return;
     Project next = m_doc->project();
     const int i = m_doc->selected(), f = m_doc->frame();
+    if (next.scenes[0].parts[i].kind == Part::Bone) { // a bone stays on its joint: it turns
+        if (settings.rest)
+            return;
+        Part& b = next.scenes[0].parts[i];
+        b.poseForEdit(f).angle = b.allowed(b.poseForEdit(f).angle + d.x() + d.y());
+        return poseChanged(next, i, f, true, "Turn", QString("nudge%1/%2").arg(i).arg(f));
+    }
     const QTransform in = next.scenes[0].parentTransform(i, f).inverted();
     next.scenes[0].parts[i].poseForEdit(f).pos += in.map(d) - in.map(QPointF(0, 0));
     poseChanged(next, i, f, true, "Move", QString("nudge%1/%2").arg(i).arg(f));

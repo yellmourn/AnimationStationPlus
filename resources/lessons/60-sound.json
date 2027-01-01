@@ -1,0 +1,36 @@
+{
+ "group": "Sound and talking",
+ "lessons": [
+  {"id": "sound", "title": "Add music and sounds", "minutes": 5, "scene": "character", "files": "sounds",
+   "about": "Put music under an animation and a sound effect on the right frame.",
+   "steps": [
+    ["Press *Add Sound* and open *Music*.", "command:sound-import", "change:Add Music|Add Effect|Add Voice"],
+    ["Music lies at the top of the timeline. *Volume* makes it quieter.", "control:sound/Volume", "change:Volume"],
+    ["It is longer than the animation. Let it fade away at the end: type 1 in the field behind \"out\".", "control:sound/Gets quieter at the end", "change:Fade Out"],
+    ["Go to frame 40.", "frame:40", "frame:40"],
+    ["Add another one: *Boing*. It starts in the frame you are in.", "command:sound-import", "change:Add Music|Add Effect|Add Voice"],
+    ["Drag it in the timeline to another frame.", "timeline", "change:Move Sound"],
+    ["Play it. You should hear both.", "command:play", "playing"],
+    ["Stop it, and click the music in the timeline.", "row:Music", "clip:Music"],
+    ["Press *Fit Length* to make the animation as long as the music.", "command:sound-length", "change:Length of Animation"],
+    ["*Split* cuts a sound in two at the frame you are in. Go to a frame inside the music and try it.", "command:sound-split", "change:Split Sound"]
+   ]},
+  {"id": "record", "title": "Record your voice", "minutes": 2, "scene": "character",
+   "about": "Speak while the animation plays. You need a microphone.",
+   "steps": [
+    ["Press *Record Voice*. In the window, press *Record*, speak after the countdown, and press *Stop*.", "command:sound-record", "command:sound-record"],
+    ["If you pressed *Use It*, your voice is in the timeline now, at the frame you were in. Was the window too quick? Press *Record Voice* again.", "timeline", ""],
+    ["To let a character say what you recorded, see the lesson *Make the mouth speak*.", "", ""]
+   ]},
+  {"id": "lips", "title": "Make the mouth speak", "minutes": 3, "scene": "character-voice",
+   "about": "The program listens to a voice and moves the mouth. This one says: Hello! I am so happy to see you.",
+   "steps": [
+    ["Play it first, and listen. The mouth doesn't move yet.", "command:play", "playing"],
+    ["Press *Make the Mouth Speak*. In the window, type what is said if you like, and press *Make It Speak*.", "command:lips", "change:Make the Mouth Speak"],
+    ["Play it again.", "command:play", "playing"],
+    ["Stop it. Is a shape wrong? Go to frame 20.", "frame:20", "frame:20"],
+    ["Click another mouth in the Sound panel, for example *Round*. It counts until the next change.", "control:sound/Round", "change:Mouth Shape"],
+    ["Mouths of your own work too: one part with a drawing for each sound. The window asks which is which.", "command:lips", ""]
+   ]}
+ ]
+}

@@ -2,6 +2,7 @@
 
 #include "Character.h"
 #include "Render.h"
+#include "Rig.h"
 #include "SoundPanel.h"
 #include "Theme.h"
 
@@ -214,6 +215,9 @@ CharacterPanel::CharacterPanel(Document* doc, const std::function<QAction*(const
     who->setDefaultAction(command("roles"));
     top->addWidget(who);
     v->addLayout(top);
+    auto* creator = button("Character Creator", "Pictures, tree, bones, weights: put a character together, or change this one", "tree");
+    connect(creator, &QToolButton::clicked, command("creator"), &QAction::trigger);
+    v->addWidget(creator);
     m_all = new QWidget;
     auto* a = new QVBoxLayout(m_all);
     a->setContentsMargins(0, 0, 0, 0);
@@ -647,7 +651,7 @@ void CharacterPanel::cancelLook()
 void CharacterPanel::addHelper(Helper::Kind k)
 {
     const int i = m_doc->selected(), r = root();
-    if (i < 0)
+    if (i < 0 || r < 0 || m_doc->scene().parts[r].role == "background")
         return;
     const double fps = m_doc->project().rate.fps();
     QString line;
@@ -655,7 +659,10 @@ void CharacterPanel::addHelper(Helper::Kind k)
         Scene& s = p.scenes[0];
         if (std::none_of(s.parts.begin(), s.parts.end(), [](const Part& q) { return !q.role.isEmpty(); }))
             Character::guessRoles(&s, r);
-        QList<int> on{k == Helper::Swing ? i : k == Helper::Blink ? i : r};
+        QList<int> on{k == Helper::Swing || k == Helper::Blink ? i : Character::bodyOf(s, i)};
+        if (k == Helper::Swing && s.parts[i].kind == Part::Picture) // its bone swings, and it goes along
+            if (const auto bones = Rig::bonesOf(s, i); !bones.isEmpty() && (s.parts[i].fixed || s.parts[i].bend.skin()))
+                on = {bones.first()};
         if (k == Helper::Blink) {
             QList<int> eyes;
             for (const char* role : {"eye-l", "eye-r", "eyes"})
@@ -1051,8 +1058,13 @@ RolesDialog::RolesDialog(const Scene& scene, int root, QWidget* parent) : QDialo
     int row = 0;
     for (int i : s.family(root)) {
         const Part& p = s.parts[i];
+        if (p.kind == Part::Base || p.bend.skin() || (p.fixed && p.role.isEmpty()))
+            continue; // (its bone is who it is)
         auto* pic = new QLabel;
-        pic->setPixmap(mouthPicture(*p.drawings[p.drawingIndex(1)], {40, 30}, devicePixelRatioF()));
+        if (p.kind == Part::Bone)
+            pic->setPixmap(Theme::pixmap("bone", 24, p.color, devicePixelRatioF()));
+        else
+            pic->setPixmap(mouthPicture(*p.drawings[p.drawingIndex(1)], {40, 30}, devicePixelRatioF()));
         auto* b = new QComboBox;
         for (const auto& r : Character::roles())
             b->addItem(r.name, QString(r.id));
