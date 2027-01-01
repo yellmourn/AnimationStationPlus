@@ -1436,6 +1436,7 @@ int main(int argc, char** argv)
     run("sound", [&] { sound(dir.path(), shots); });
     run("skeleton", [&] { skeleton(dir.path(), shots); });
     run("character", [&] { character(dir.path(), shots); });
+    run("creator", [&] { creator(dir.path(), shots); });
     run("files", [&] { files(dir.path()); newFormat(dir.path()); });
     run("gifs", [&] { gifs(dir.path()); });
     run("video", [&] { video(dir.path()); });

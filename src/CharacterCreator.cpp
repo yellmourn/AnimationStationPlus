@@ -224,9 +224,18 @@ CharacterCreator::CharacterCreator(const Project& project, const Scene& characte
     if (const int b = base(); b >= 0)
         m_doc->select(m_doc->scene().parts[b].id);
     m_canvas->setTool(Canvas::Pose);
+    m_canvas->setFocus();
     refresh();
     const QSize room = QGuiApplication::primaryScreen()->availableSize();
     resize(std::min(1320, room.width() - 40), std::min(860, room.height() - 60));
+}
+
+CharacterCreator::~CharacterCreator()
+{
+    // (closing takes the focus away from the name, and the document goes before the rest does)
+    m_name->disconnect(this);
+    m_doc->disconnect(this);
+    m_canvas->disconnect(this);
 }
 
 void CharacterCreator::showEvent(QShowEvent* e)
@@ -293,7 +302,7 @@ void CharacterCreator::say(const QString& text)
                         : "Click a picture to move, turn or resize it. In the tree, drag it onto the bone that should move it.";
         break;
     case Canvas::Bone: hint = "Drag from joint to joint. Start on the white dot at the end of a bone, and the new one grows from it. Right-click deletes a bone."; break;
-    case Canvas::Joint: hint = "Drag the white dots onto the joints of the picture. The ends of the orange arc show how far a bone may turn: drag them too."; break;
+    case Canvas::Joint: hint = "Drag the white dots onto the joints of the picture, from the body outward. Ctrl takes all bones below along. Drag the ends of the orange arc to set how far a bone turns."; break;
     case Canvas::Weights: hint = "Red goes all the way with this bone, blue stays. Drag the red outline wider or narrower, and click another bone to see that one."; break;
     case Canvas::Cut: hint = "Draw around the piece of the selected picture that should become a part of its own."; break;
     case Canvas::Pivot: hint = "Drag the cross to the spot the selected picture turns around."; break;
@@ -335,6 +344,9 @@ QWidget* CharacterCreator::makeTop()
     connect(m_name, &QLineEdit::editingFinished, this, [this] {
         const QString n = m_name->text().trimmed();
         const int b = base();
+        if (!m_name->isModified())
+            return;
+        m_name->setModified(false);
         if (b < 0 || n.isEmpty() || n == m_doc->scene().parts[b].name)
             return refresh();
         edit("Rename", [&](Scene& s) {
@@ -420,7 +432,7 @@ QWidget* CharacterCreator::makeTools()
         b->setDefaultAction(m_actions[id]);
         b->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
         b->setIconSize({20, 20});
-        b->setFixedWidth(84);
+        b->setFixedWidth(94);
         v->addWidget(b);
     }
     v->addStretch();
@@ -668,6 +680,10 @@ void CharacterCreator::importFiles(const QStringList& files, bool ask)
     QList<Part> parts = partsFromFiles(files, m_doc->project(), this, ask);
     if (parts.isEmpty())
         return;
+    for (Part& p : parts) // (layers saved as pictures of the same size have a lot of nothing around them)
+        for (DrawingPtr& d : p.drawings)
+            if (const auto less = Drawing::cropped(d->name, d->image, d->at); less && !less->empty())
+                d = less;
     edit(parts.size() == 1 ? "Add Picture" : "Add Pictures", [&](Scene& s) {
         QStringList ids;
         for (const Part& p : std::as_const(parts))
@@ -693,11 +709,10 @@ void CharacterCreator::addSkeleton(const QString& id)
     if (b < 0)
         return;
     const Stand st = s.stand(1);
-    bool bones = false, pictures = false;
-    for (const Part& p : s.parts) {
+    bool bones = false;
+    const bool pictures = !Rig::seen(s, st, s.family(b)).isEmpty();
+    for (const Part& p : s.parts)
         bones = bones || p.kind == Part::Bone;
-        pictures = pictures || p.kind == Part::Picture;
-    }
     const QSizeF size = m_doc->project().size;
     QRectF where;
     int on = b;
@@ -707,7 +722,7 @@ void CharacterCreator::addSkeleton(const QString& id)
         const QPointF from = on == b ? st.to[b].map(s.parts[b].pivot) : Rig::line(s, st, on).p2();
         where = QRectF(from.x() - 20, from.y() - len * 0.02, 40, len);
     } else if (pictures) {
-        where = st.to[b].mapRect(Rig::box(s, st, b));
+        where = Rig::seen(s, st, s.family(b));
     } else {
         const double h = size.height() * 0.8, w = id == "four" ? h * 1.2 : h * 0.6;
         const QPointF feet = st.to[b].map(s.parts[b].pivot);
@@ -795,7 +810,8 @@ void CharacterCreator::setTrying(bool on)
                 return true;
             });
     }
-    m_actions["try"]->setText(on ? "Back to Work" : "Try It");
+    m_actions["try"]->setText(on ? "Stop Trying" : "Try It");
+    m_actions["tool-pose"]->setText(on ? "Move" : "Arrange");
     say({});
     refresh();
     m_canvas->refresh();
@@ -823,7 +839,7 @@ void CharacterCreator::next()
     QString text, button;
     if (m_trying) {
         text = "Trying it out. Drag a hand or a foot.";
-        button = "Back to Work";
+        button = "Stop Trying";
         m_stepRun = [this] { m_actions["try"]->setChecked(false); };
     } else if (!pictures) {
         text = bones ? "<b>Next:</b> add the pictures of the character, one for each part or one that bends." : "<b>1.</b> Add the pictures of the character: one for each part, or a single one that bends.";
@@ -860,7 +876,7 @@ void CharacterCreator::refresh()
     const Part* p = m_doc->part();
     const int b = base();
     m_filling = true;
-    if (!m_name->hasFocus())
+    if (!m_name->hasFocus() || !m_name->isModified())
         m_name->setText(b >= 0 ? s.parts[b].name : QString());
     m_actions["undo"]->setEnabled(!m_doc->undoName().isEmpty());
     m_actions["redo"]->setEnabled(!m_doc->redoName().isEmpty());

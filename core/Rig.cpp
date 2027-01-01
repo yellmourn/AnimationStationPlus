@@ -52,6 +52,25 @@ bool inside(const Drawing& d, const QPointF& at)
     const QPoint p = QPoint(int(std::floor(at.x())), int(std::floor(at.y()))) - d.at;
     return d.image.rect().contains(p) && qAlpha(d.image.pixel(p)) > 16;
 }
+// The same for one bone. What lies beside it on one side (an arm along the body) does little harm: the thin places count.
+double measuredOne(const Drawing& d, const QLineF& l, double spare)
+{
+    QList<double> all;
+    const double len = l.length();
+    for (double t : {0.25, 0.4, 0.55, 0.7, 0.85})
+        for (int side : {-1, 1}) {
+            const QPointF from = l.pointAt(t), n = QPointF(-l.dy(), l.dx()) / std::max(1e-6, len);
+            double w = 0;
+            while (w < len * 1.2 && inside(d, from + n * side * w))
+                w += 1;
+            if (w > 1)
+                all.append(w);
+        }
+    if (all.size() < 4)
+        return spare;
+    std::sort(all.begin(), all.end());
+    return std::max(4.0, all[all.size() * 2 / 5]);
+}
 // Each side of every bone: how far the picture goes there. The middle one of all of them counts, so a wide hand or a body next to it does no harm.
 double measured(const Drawing& d, const QList<QLineF>& bones)
 {
@@ -99,6 +118,32 @@ QRectF box(const Scene& s, const Stand& st, int part)
         }
     }
     return b.isEmpty() ? QRectF(-40, -40, 80, 80) : b;
+}
+
+QRectF seen(const Scene& s, const Stand& st, const QList<int>& parts)
+{
+    QRectF all;
+    for (int i : parts) {
+        const Part& p = s.parts[i];
+        const Drawing* d = p.kind == Part::Picture ? p.drawings.value(st.pose[i].drawing).get() : nullptr;
+        if (!d || d->empty())
+            continue;
+        const QImage& m = d->image;
+        QRect in;
+        for (int y = 0; y < m.height(); ++y) {
+            const QRgb* l = reinterpret_cast<const QRgb*>(m.constScanLine(y));
+            int a = 0, z = m.width() - 1;
+            while (a <= z && qAlpha(l[a]) < 16)
+                ++a;
+            while (z > a && qAlpha(l[z]) < 16)
+                --z;
+            if (a <= z)
+                in |= QRect(QPoint(a, y), QPoint(z, y));
+        }
+        if (!in.isEmpty())
+            all |= st.to[i].mapRect(QRectF(in.translated(d->at)));
+    }
+    return all;
 }
 
 Part bone(const QString& name, const QPointF& tip)
@@ -307,9 +352,27 @@ void connect(Scene* s, int picture, const QList<int>& chosen, int frame)
         grow(top, 0);
     }
     const double w = measured(*s->parts[picture].drawings.value(st.pose[picture].drawing, s->parts[picture].drawings.first()), lines);
+    // A whole figure: every bone gets its own width, and the thin ones let go of what lies farther away (an arm doesn't take the hair along)
+    const bool figure = lines.size() > 5;
+    QList<double> wide;
+    double widest = w;
+    const Drawing& seenNow = *s->parts[picture].drawings.value(st.pose[picture].drawing, s->parts[picture].drawings.first());
+    for (int k = 0; k < b.points.size(); ++k) {
+        wide.append(figure && b.parents[k] >= 0 && !b.drivers[k].isEmpty() ? measuredOne(seenNow, {b.points[b.parents[k]], b.points[k]}, w) : w);
+        widest = std::max(widest, wide.last());
+    }
     for (int k = 0; k < b.points.size(); ++k) {
         Envelope e;
-        e.left[0] = e.left[1] = e.right[0] = e.right[1] = w;
+        e.only = figure && wide[k] < widest * 0.6;
+        e.left[0] = e.left[1] = e.right[0] = e.right[1] = e.only ? wide[k] * 1.5 : wide[k];
+        if (e.only && !b.parents.contains(k)) { // the last one of an arm: the hand beyond its end belongs to it
+            const QLineF l(b.points[b.parents[k]], b.points[k]);
+            const QPointF u = (l.p2() - l.p1()) / std::max(1e-6, l.length());
+            double run = 0;
+            while (run < l.length() && inside(seenNow, l.p2() + u * run))
+                run += 1;
+            e.left[1] = e.right[1] = std::max(wide[k] * 2, run * 1.2);
+        }
         b.around.append(weights.value(b.drivers[k].isEmpty() ? QString("-") : b.drivers[k], e));
     }
     Part& p = s->parts[picture];
@@ -417,6 +480,27 @@ int connectAll(Scene* s, int root, int frame)
                 ++done;
                 continue;
             }
+        // A picture of the whole figure: all bones that lie in it, also the thin ones
+        {
+            bool ok = false;
+            const QTransform back = st.to[i].inverted(&ok);
+            QList<int> within;
+            int most = 0;
+            for (int b : std::as_const(bones)) {
+                const QLineF l = back.map(line(*s, st, b));
+                int in = 0;
+                for (int k = 0; k <= 20; ++k)
+                    in += inside(d, l.pointAt(k / 20.0));
+                most += in > 12;
+                if (in > 7)
+                    within.append(b);
+            }
+            if (ok && bones.size() > 3 && most * 10 >= bones.size() * 6) {
+                connect(s, i, within, frame);
+                ++done;
+                continue;
+            }
+        }
         QHash<int, int> count;
         int all = 0;
         const int step = std::max(1, int(std::sqrt(double(d.image.width()) * d.image.height() / 1500)));

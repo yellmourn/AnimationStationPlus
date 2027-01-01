@@ -151,7 +151,11 @@ QTabBar::tab:selected { background: @panel; color: @text; border-top-color: @acc
 #header { background: @header; }
 #tab { background: @panel; border-top: 2px solid @accent; }
 QLabel[muted="true"] { color: @muted; }
-QTextBrowser, QListWidget { background: @field; color: @text; border: 1px solid @grid; }
+QTextBrowser, QListWidget, QTreeWidget { background: @field; color: @text; border: 1px solid @grid; }
+QListWidget::item:selected, QTreeWidget::item:selected { background: @accentSoft; color: @text; }
+QTreeWidget::branch:selected { background: @accentSoft; }
+QListWidget::indicator { width: 13px; height: 13px; border: 1px solid @muted; border-radius: 3px; background: @field; }
+QListWidget::indicator:checked { background: @accent; border-color: @accent; image: url(:/ui/check-@mode.svg); }
 )";
     const QHash<QString, QColor> map{{"@header", k.header}, {"@panel", k.panel}, {"@line", k.line}, {"@text", k.text}, {"@muted", k.muted},
                                      {"@field", k.field}, {"@grid", k.grid}, {"@onAccent", k.onAccent}};

@@ -104,6 +104,13 @@ bool Canvas::pressPose(const QPointF& at, Qt::KeyboardModifiers mods)
         if (b < 0)
             return false;
     }
+    if (tip && !settings.rest) // the wrist is the end of the forearm, but it is the hand that one wants to drag
+        for (int k = 0; k < s.parts.size(); ++k)
+            if (s.parts[k].parent == s.parts[b].id && Rig::joined(s, k) && Bending::isHand(s, k) && !s.parts[k].hidden && !s.parts[k].locked) {
+                b = k;
+                tip = false;
+                break;
+            }
     m_doc->select(s.parts[b].id);
     if (settings.rest)
         return true;
@@ -196,7 +203,7 @@ void Canvas::pressBones(QMouseEvent* e)
     m_click = b >= 0 && !tip ? s.parts[b].id : s.parts[from].id; // only clicked
 }
 
-void Canvas::dragBones(const QPointF& at)
+void Canvas::dragBones(const QPointF& at, Qt::KeyboardModifiers mods)
 {
     Project next = m_start;
     Scene& s = next.scenes[0];
@@ -253,7 +260,33 @@ void Canvas::dragBones(const QPointF& at)
         return m_doc->preview(next);
     }
     const QLineF was = Rig::line(s, s.stand(f), i);
-    Rig::setBone(&s, i, f, m_tip ? was.p1() : q, m_tip ? q : was.p2());
+    const double turned = m_tip ? QLineF(was.p1(), q).angle() - was.angle() : 0;
+    const QPointF by = q - (m_tip ? was.p2() : was.p1());
+    const bool all = mods & Qt::ControlModifier;
+    // A hand or a foot at the end goes along as it is instead of getting longer; with Ctrl everything below does.
+    QList<std::pair<QString, QLineF>> along;
+    QStringList roots;
+    for (int c = 0; c < s.parts.size(); ++c)
+        if (s.parts[c].parent == m_bone && s.parts[c].kind == Part::Bone && (all || (m_tip && Rig::joined(s, c))))
+            roots << s.parts[c].id;
+    const Stand st = s.stand(f);
+    for (const QString& id : std::as_const(roots)) {
+        QList<int> below;
+        for (int k : s.family(s.indexOf(id)))
+            if (s.parts[k].kind == Part::Bone)
+                below << k;
+        if (all || below.size() == 1)
+            for (int k : std::as_const(below))
+{
+                QLineF l = Rig::line(s, st, k).translated(by);
+                if (!all && QLineF(was.p1(), q).length() * m_zoom > 4)
+                    l.setAngle(l.angle() + turned);
+                along.append({s.parts[k].id, l});
+            }
+    }
+    Rig::setBone(&s, i, f, m_tip ? was.p1() : q, m_tip ? q : all ? was.p2() + by : was.p2());
+    for (const auto& [id, l] : std::as_const(along))
+        Rig::setBone(&s, s.indexOf(id), f, l.p1(), l.p2());
     m_doc->preview(next);
 }
 

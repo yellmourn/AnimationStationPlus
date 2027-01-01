@@ -479,7 +479,7 @@ void Canvas::mouseMoveEvent(QMouseEvent* e)
     if (m_drag == Pull)
         return dragPull(at);
     if (m_drag == NewBone || m_drag == MoveJoint || m_drag == MoveLimit || m_drag == MoveWeight)
-        return dragBones(at);
+        return dragBones(at, e->modifiers());
     dragTo(at, e->modifiers());
 }
 

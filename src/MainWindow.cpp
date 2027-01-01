@@ -766,11 +766,13 @@ QString MainWindow::startCharacter(Project* work, const QString& name, const QSt
     const Stand st = s.stand(f);
     QRectF all;
     if (root >= 0)
-        all = st.to[root].mapRect(Rig::box(s, st, root));
+        all = Rig::seen(s, st, s.family(root));
     for (const QString& id : pictures)
         if (const int i = s.indexOf(id); i >= 0)
-            all |= st.to[i].mapRect(Rig::box(s, st, i));
-    const QPointF feet = all.isEmpty() ? QPointF(work->size.width() / 2.0, work->size.height() * 0.95) : QPointF(all.center().x(), all.bottom());
+            all |= Rig::seen(s, st, {i});
+    // In the middle of the body, not of the hair that hangs to one side
+    const double middle = root >= 0 ? st.to[root].map(s.parts[root].pivot).x() : all.center().x();
+    const QPointF feet = all.isEmpty() ? QPointF(work->size.width() / 2.0, work->size.height() * 0.95) : QPointF(middle, all.bottom());
     int first = root;
     for (const QString& id : pictures) // where the front one of them is in the list
         if (const int i = s.indexOf(id); i >= 0 && (first < 0 || i < first))
@@ -2140,10 +2142,10 @@ void MainWindow::refreshFrame()
     else if (part && part->hidden)
         hint = "This part is hidden. Click its eye in the timeline to show it.";
     else if (part && m_canvas->tool() == Canvas::Pose && part->kind == Part::Base)
-        hint = "All of it is selected: drag it, turn it or resize it. Click once more to take one part of it.";
+        hint = "Drag to move all of it. A click takes one part.";
     else if (part && m_canvas->tool() == Canvas::Pose && part->kind == Part::Bone && part->pose(m_doc->frame()).pin == Asp::Pose::Free)
-        hint = Bending::isHand(m_doc->scene(), m_doc->selected()) ? "Drag it, and the limb follows. Its white dot turns it. K pins it to this spot. Double-click takes the whole character."
-                                                                  : "Drag to turn it. Drag the white dot at its end, and the limb follows. Double-click takes the whole character.";
+        hint = Bending::isHand(m_doc->scene(), m_doc->selected()) ? "Drag it and the limb follows. Its white dot turns it."
+                                                                  : "Drag to turn it. The white dot pulls the limb.";
     else if (part && m_canvas->tool() == Canvas::Pose)
         hint = part->pose(m_doc->frame()).pin != Asp::Pose::Free ? "Pinned: it stays here while the body moves. Drag it to a new spot, or press K to take the pin out."
             : !part->parent.isEmpty() && m_canvas->settings.joint ? "Drag to turn it around its joint. Corners resize."
