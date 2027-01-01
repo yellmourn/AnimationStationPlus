@@ -49,6 +49,12 @@ public:
     void addSound(const Asp::SoundPtr& s, Asp::SoundTrack::Kind kind, int frame);
     // Listens to a clip and moves the mouth. mouth "" = a new one of ours.
     bool speak(const QString& clip, const QString& mouth, const QList<int>& shapes, bool english, const QString& words);
+    // The character that is selected, or a new one: puts its base in `work` when there is none yet. Returns the id of the base, "" = no.
+    QString startCharacter(Asp::Project* work, const QString& name, const QStringList& pictures) const;
+    QString selectedCharacter() const; // the topmost part of it, "" = the selection belongs to none
+    void finishCharacter(Asp::Project work, const Asp::Scene& before, const Asp::Scene& after, const QString& base);
+    bool saveCharacter(const QString& file);
+    bool addCharacter(const QString& file);
     void offerRecovery();
     bool saveTo(const QString& file);
     void autosaveNow();
@@ -80,6 +86,7 @@ private:
     void setBend(Asp::Bend::Kind kind);
     void refreshRig();
     void makeCharacterActions();
+    void openCreator();
     void makeSoundActions();
     int newMouth(Asp::Scene* s) const; // where it is now in the list
     void raise(const char* dock);
