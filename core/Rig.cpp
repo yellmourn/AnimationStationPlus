@@ -203,9 +203,9 @@ int addBone(Scene* s, int parent, const QPointF& from, const QPointF& to, int fr
     return i;
 }
 
-void setBone(Scene* s, int i, int frame, const QPointF& from, const QPointF& to)
+// was = how everything stood before the first bone changed: what hangs on the bones stays there, all the way down
+static void placeBone(Scene* s, int i, int frame, const QPointF& from, const QPointF& to, const Stand& was)
 {
-    const Stand was = s->stand(frame, false, false, false);
     const QString id = s->parts[i].id;
     QList<int> children, follow;
     for (int c = 0; c < s->parts.size(); ++c)
@@ -214,7 +214,7 @@ void setBone(Scene* s, int i, int frame, const QPointF& from, const QPointF& to)
     Part& p = s->parts[i];
     Pose& q = p.poseForEdit(frame);
     bool ok = false;
-    const QTransform in = was.outer[i].inverted(&ok);
+    const QTransform in = s->stand(frame, false, false).outer[i].inverted(&ok);
     if (!ok)
         return;
     // Every bone is set up without an angle of its own: its tip tells where it goes.
@@ -230,11 +230,13 @@ void setBone(Scene* s, int i, int frame, const QPointF& from, const QPointF& to)
         keepPlace(s, c, frame, was.to[c]);
     for (int c : std::as_const(follow)) { // only its start moves
         const QPointF end = was.to[c].map(s->parts[c].tip);
-        setBone(s, c, frame, to, end);
+        placeBone(s, c, frame, to, end, was);
     }
     for (int c : children + follow)
         s->parts[c].anchor = s->parts[c].pose(frame).pos;
 }
+
+void setBone(Scene* s, int i, int frame, const QPointF& from, const QPointF& to) { placeBone(s, i, frame, from, to, s->stand(frame, false, false)); }
 
 // ---- Pictures on bones
 QList<int> bonesOf(const Scene& s, int i)

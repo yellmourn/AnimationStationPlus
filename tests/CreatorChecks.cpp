@@ -126,7 +126,7 @@ void creator(const QString& dir, const QString& shots)
     const QPointF elbow = v->boneLine(s->indexOf(arm)).p2();
     drag(v, elbow, elbow + QPointF(6, 4));
     CHECK(QLineF(v->boneLine(s->indexOf(arm)).p2(), elbow + QPointF(6, 4)).length() < 3 && QLineF(v->boneLine(s->indexOf(forearm)).p1(), v->boneLine(s->indexOf(arm)).p2()).length() < 0.5);
-    CHECK(far(straight, renderFrame(s, 1, {960, 720}, {960, 720}, true)) < 0.2);
+    CHECK(renderFrame(s, 1, {960, 720}, {960, 720}, true) == straight); // no picture moves, down to the hand
     c.document()->undo();
     c.document()->select(forearm);
     {

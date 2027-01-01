@@ -58,12 +58,14 @@ int Canvas::boneNear(const QPointF& at, bool* tip) const
         const QLineF l = v.map(Rig::line(s, st, i));
         // The end counts first, then the bone itself. The one that is selected already wins when two are as near.
         const double end = QLineF(at, l.p2()).length(), body = distance(at, l);
-        const double d = (end < 9 ? end - 100 : body < 7 ? body : 1e30) - (i == m_doc->selected() ? 3 : 0);
+        // (a hand that is small on the screen still has a middle to drag it by)
+        const double dot = settings.rest ? 9 : std::clamp(l.length() * 0.3, 3.0, 9.0);
+        const double d = (end < dot ? end - 100 : body < 7 ? body : 1e30) - (i == m_doc->selected() ? 3 : 0);
         if (d < far && d < 100) {
             far = d;
             best = i;
             if (tip)
-                *tip = end < 9;
+                *tip = end < dot;
         }
     }
     return best;
