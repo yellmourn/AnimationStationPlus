@@ -558,38 +558,6 @@ void LayersDialog::setGroup(int layer, Group g)
         b->setCurrentIndex(g);
 }
 
-// Everything in a group as one picture
-QImage LayersDialog::flat(int layer, QPoint* at) const
-{
-    const auto& l = m_f.layers[layer];
-    if (!l.group) {
-        *at = l.at;
-        return l.image;
-    }
-    QRect box;
-    QList<std::pair<QImage, std::pair<QPoint, double>>> all;
-    for (int i = 0; i < m_f.layers.size(); ++i)
-        if (m_f.layers[i].parent == layer && m_f.layers[i].visible) {
-            QPoint p;
-            const QImage img = flat(i, &p);
-            if (img.isNull())
-                continue;
-            box |= QRect(p, img.size());
-            all.append({img, {p, m_f.layers[i].opacity}});
-        }
-    if (box.isEmpty())
-        return {};
-    QImage out(box.size(), QImage::Format_ARGB32_Premultiplied);
-    out.fill(Qt::transparent);
-    QPainter p(&out);
-    for (int i = int(all.size()) - 1; i >= 0; --i) {
-        p.setOpacity(all[i].second.second);
-        p.drawImage(all[i].second.first - box.topLeft(), all[i].first);
-    }
-    *at = box.topLeft();
-    return out;
-}
-
 QList<Part> LayersDialog::parts(const Project& into) const
 {
     QList<Part> out;
@@ -632,7 +600,7 @@ QList<Part> LayersDialog::parts(const Project& into) const
                 if (m_f.layers[c].parent != i)
                     continue;
                 QPoint at;
-                const QImage img = flat(c, &at);
+                const QImage img = Psd::flat(m_f, c, &at);
                 if (img.isNull())
                     continue;
                 if (m_f.layers[c].visible && now < 0)
@@ -641,7 +609,7 @@ QList<Part> LayersDialog::parts(const Project& into) const
             }
         } else {
             QPoint at;
-            const QImage img = flat(i, &at);
+            const QImage img = Psd::flat(m_f, i, &at);
             if (!img.isNull())
                 drawings.append(Drawing::fromImage(l.name, img, {}, at));
         }

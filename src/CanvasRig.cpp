@@ -99,7 +99,7 @@ void Canvas::pressBend(QMouseEvent* e)
         // A new pin or joint, which can be dragged right away
         Part& part = m_start.scenes[0].parts[i];
         const bool pin = p.bend.kind == Asp::Bend::Pins;
-        if (pin && !drawnAt(*p.drawing(f), p.bend, s.pose[i], in)) {
+        if (pin && !drawnAt(p, s.pose[i], in)) {
             m_drag = None;
             return setJoint(-1);
         }

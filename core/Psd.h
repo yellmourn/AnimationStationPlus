@@ -26,5 +26,6 @@ struct File {
 
 bool isPsd(const QByteArray& start);
 bool read(const QByteArray& data, File* out, QString* error);
+QImage flat(const File& f, int layer, QPoint* at); // a layer, or everything in a group as one picture
 
 } // namespace Asp::Psd

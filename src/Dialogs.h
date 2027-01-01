@@ -84,7 +84,6 @@ public:
     void setGroup(int layer, Group g);
 
 private:
-    QImage flat(int layer, QPoint* at) const;
     Asp::Psd::File m_f;
     QHash<int, QComboBox*> m_groups;
     QCheckBox* m_fit;

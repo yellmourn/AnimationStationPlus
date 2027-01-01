@@ -1,6 +1,7 @@
 #include "ProjectFile.h"
 
 #include "SafeFile.h"
+#include "Solid.h"
 #include "Zip.h"
 
 #include <QDir>
@@ -64,6 +65,23 @@ QJsonArray numbers(const QList<int>& l)
     return a;
 }
 
+QJsonObject toJson(const QMap<QString, double>& dials)
+{
+    QJsonObject o;
+    for (auto it = dials.begin(); it != dials.end(); ++it)
+        o[it.key()] = it.value();
+    return o;
+}
+QMap<QString, double> dials(const QJsonValue& v)
+{
+    QMap<QString, double> m;
+    const QJsonObject o = v.toObject();
+    for (auto it = o.begin(); it != o.end(); ++it)
+        if (std::isfinite(it.value().toDouble()))
+            m.insert(it.key(), it.value().toDouble());
+    return m;
+}
+
 QJsonObject toJson(const Change& c)
 {
     QJsonObject o{{"pos", xy(c.pos)}, {"angle", c.angle}, {"scale", xy(QPointF(c.sx, c.sy))}, {"slant", c.slant}, {"opacity", c.opacity}, {"order", c.order}};
@@ -73,6 +91,14 @@ QJsonObject toJson(const Change& c)
     }
     if (!c.bend.isEmpty())
         o["bend"] = points(c.bend);
+    if (c.gone)
+        o["gone"] = true;
+    if (c.whole >= 0)
+        o["whole"] = c.whole;
+    if (c.atOnce)
+        o["atOnce"] = true;
+    if (!c.dials.isEmpty())
+        o["dials"] = toJson(c.dials);
     return o;
 }
 Change change(const QJsonObject& o)
@@ -88,6 +114,10 @@ Change change(const QJsonObject& o)
     c.from = o["from"].toInt(-1);
     c.drawing = o["drawing"].toInt(-1);
     c.bend = points(o["bend"]);
+    c.gone = o["gone"].toBool();
+    c.whole = o["whole"].toInt(-1);
+    c.atOnce = o["atOnce"].toBool();
+    c.dials = dials(o["dials"]);
     return c;
 }
 
@@ -115,7 +145,7 @@ void writeExtras(const Scene& s, QJsonObject* root)
         }
         for (const Control::Key& k : c.keys)
             keys.append(QJsonObject{{"frame", k.frame}, {"at", xy(k.at)}, {"move", kMoves[k.move]}});
-        controls.append(QJsonObject{{"id", c.id}, {"part", c.root}, {"kind", c.kind == Control::Turn ? "turn" : "face"}, {"on", c.on}, {"looks", looks}, {"keys", keys}});
+        controls.append(QJsonObject{{"id", c.id}, {"part", c.root}, {"kind", c.kind == Control::Turn ? "turn" : "face"}, {"on", c.on}, {"blend", c.blend}, {"looks", looks}, {"keys", keys}});
     }
     for (const Helper& h : s.helpers)
         helpers.append(QJsonObject{{"id", h.id}, {"part", h.root}, {"kind", kHelpers[h.kind]}, {"on", h.on}, {"first", h.first}, {"last", h.last}, {"every", h.every},
@@ -174,6 +204,7 @@ void readExtras(const QJsonObject& root, Scene* s, const QString& folder, QStrin
         c.root = o["part"].toString();
         c.kind = o["kind"] == "turn" ? Control::Turn : Control::Face;
         c.on = o["on"].toBool(true);
+        c.blend = o["blend"].toBool(false); // (earlier versions always swapped: projects keep their look)
         for (const QJsonValue& w : o["looks"].toArray()) {
             Look l{w.toObject()["name"].toString(), xy(w.toObject()["at"]), {}};
             const QJsonObject parts = w.toObject()["parts"].toObject();
@@ -247,11 +278,24 @@ QByteArray sceneToBytes(const Scene& s)
                 o["pin"] = q.pin == Pose::PinHere ? "here" : "on";
             if (!q.bend.isEmpty())
                 o["bend"] = points(q.bend);
+            if (q.blend > 0)
+                o["blend"] = QJsonArray{q.blendFrom, q.blendTo, q.blend};
+            if (!q.dials.isEmpty())
+                o["dials"] = toJson(q.dials);
             poses.append(o);
         }
         QJsonObject part{{"id", p.id}, {"name", p.name}, {"parent", p.parent}, {"color", p.color.name()}, {"pivot", xy(p.pivot)},
                                  {"distance", p.distance}, {"hidden", p.hidden}, {"locked", p.locked}, {"onion", p.onion}, {"first", p.first},
                                  {"last", p.last}, {"drawings", drawings}, {"poses", poses}};
+        if (p.solid) {
+            if (!written.value("solid/" + p.solid->id)) {
+                written["solid/" + p.solid->id] = true;
+                files.append({"models/" + p.solid->id + ".zip", p.solid->file});
+            }
+            const Cartoon& c = p.cartoon;
+            part["model"] = QJsonObject{{"id", p.solid->id}, {"name", p.solid->name}, {"shade", c.shade}, {"light", QJsonArray{c.lightX, c.lightY, c.lightZ}}, {"edge", c.edge}, {"dark", c.dark},
+                                        {"round", c.round}, {"line", c.line}, {"inner", c.inner}, {"ink", c.ink.isValid() ? c.ink.name() : QString()}, {"hold", c.hold}};
+        }
         if (!p.parent.isEmpty())
             part["anchor"] = xy(p.anchor);
         if (!p.pivotSet)
@@ -306,6 +350,7 @@ bool sceneFromBytes(const QByteArray& data, Scene* s, QString* error, const QStr
     s->loopStart = std::clamp(root["loopStart"].toInt(1), 1, s->loopStop);
     s->background = QColor(root["background"].toString("#ffffff"));
     QHash<QString, DrawingPtr> drawings;
+    QHash<QString, SolidPtr> models;
     for (const QJsonValue& v : root["parts"].toArray()) {
         const QJsonObject o = v.toObject();
         Part p;
@@ -338,6 +383,32 @@ bool sceneFromBytes(const QByteArray& data, Scene* s, QString* error, const QStr
             whole = whole && list(it.value().toArray(), &p.wardrobe[it.key()]);
         if (!whole)
             return fail(error, QString("The picture of \"%1\" can't be read.").arg(p.name));
+        if (const QJsonObject m = o["model"].toObject(); !m.isEmpty()) {
+            const QString id = m["id"].toString();
+            SolidPtr& s = models[id];
+            if (!s) {
+                QString why;
+                s = by.contains("models/" + id + ".zip") ? Solid::fromKept(by.value("models/" + id + ".zip"), id, m["name"].toString(), &why) : nullptr;
+                if (!s)
+                    return fail(error, QString("The 3D model of \"%1\" can't be read. %2").arg(p.name, why).trimmed());
+            }
+            p.solid = s;
+            Cartoon& c = p.cartoon;
+            const QJsonArray l = m["light"].toArray();
+            c.shade = m["shade"].toBool(true);
+            if (l.size() == 3 && std::hypot(l[0].toDouble(), l[1].toDouble(), l[2].toDouble()) > 1e-3) {
+                c.lightX = l[0].toDouble();
+                c.lightY = l[1].toDouble();
+                c.lightZ = l[2].toDouble();
+            }
+            c.edge = std::clamp(m["edge"].toDouble(c.edge), -1.0, 1.0);
+            c.dark = std::clamp(m["dark"].toDouble(1), 0.0, 1.0);
+            c.round = std::clamp(m["round"].toDouble(), 0.0, 1.0);
+            c.line = std::clamp(m["line"].toDouble(c.line), 0.0, 60.0);
+            c.inner = m["inner"].toBool(true);
+            c.ink = m["ink"].toString().isEmpty() ? QColor() : QColor(m["ink"].toString());
+            c.hold = std::clamp(m["hold"].toInt(1), 1, 24);
+        }
         p.role = o["role"].toString();
         p.voice = o["voice"].toString();
         for (const QJsonValue& m : o["mouth"].toArray())
@@ -381,6 +452,12 @@ bool sceneFromBytes(const QByteArray& data, Scene* s, QString* error, const QStr
             pose.move = Pose::Move(which(kMoves, q["move"].toString()));
             pose.pin = q["pin"].toString() == "here" ? Pose::PinHere : q["pin"].toString() == "on" ? Pose::PinGoesOn : Pose::Free;
             pose.bend = points(q["bend"]);
+            if (const QJsonArray b = q["blend"].toArray(); b.size() == 3) {
+                pose.blendFrom = b[0].toInt(-1);
+                pose.blendTo = b[1].toInt(-1);
+                pose.blend = std::clamp(b[2].toDouble(), 0.0, 1.0);
+            }
+            pose.dials = dials(q["dials"]);
             p.poses.append(pose);
         }
         std::stable_sort(p.poses.begin(), p.poses.end(), [](const Pose& a, const Pose& b) { return a.frame < b.frame; });

@@ -1435,12 +1435,14 @@ int main(int argc, char** argv)
     run("layered", layered);
     run("sound", [&] { sound(dir.path(), shots); });
     run("character", [&] { character(dir.path(), shots); });
+    run("turning", [&] { turning(dir.path(), shots); });
     run("files", [&] { files(dir.path()); newFormat(dir.path()); });
     run("gifs", [&] { gifs(dir.path()); });
     run("video", [&] { video(dir.path()); });
     run("window", [&] { window(dir.path(), shots); });
     run("cartoon", [&] { cartoon(dir.path(), shots); });
     run("studio", [&] { studio(dir.path(), shots); });
+    run("lessons", [&] { lessons(shots); });
     if (only.contains("speed"))
         speed(dir.path());
     run("loading", [&] { loading(shots); });

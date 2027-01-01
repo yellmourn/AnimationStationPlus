@@ -8,6 +8,7 @@
 #include <QHash>
 #include <QImage>
 #include <QList>
+#include <QMap>
 #include <QMutex>
 #include <QPointF>
 #include <QSize>
@@ -77,6 +78,11 @@ struct Pose {
     Pin pin = Free;        // stays on its spot in the picture until a pose without a pin; the limb it is attached to gives way
     QList<QPointF> bend;   // see Bend; missing values count as 0
 
+    // On its way from one drawing into another, as a turn on a board does: blend 0 = blendFrom, 1 = blendTo. `drawing` = the nearer one.
+    int blendFrom = -1, blendTo = -1;
+    double blend = 0;
+    QMap<QString, double> dials; // a 3D model: how it is turned and posed, see Solid.h. Missing = 0
+
     QPointF bent(int i) const { return i < bend.size() ? bend[i] : QPointF(); }
     void setBent(int i, const QPointF& v);
     static Pose between(const Pose& a, const Pose& b, double t); // (drawing, order and pin of a)
@@ -85,6 +91,23 @@ struct Pose {
     bool sameLook(const Pose& o) const;
     bool mirrored() const { return (sx < 0) != (sy < 0); }
     QTransform matrix(const QPointF& pivot) const;
+};
+
+struct Solid; // a 3D model, see Solid.h
+using SolidPtr = std::shared_ptr<const Solid>;
+// How a 3D model is drawn. Lengths in the space of the part.
+struct Cartoon {
+    bool shade = true;       // one flat shadow
+    double lightX = -0.55, lightY = -0.60, lightZ = 0.58; // where the light is: right, down, to the viewer
+    double edge = 0.1;       // where the shadow begins: higher = more of it
+    double dark = 1;         // how dark, 0 to 1
+    double round = 0;        // 0 to 1: lit like a ball, which calms the shadows on a face
+    double line = 7;         // how thick
+    bool inner = true;       // lines inside the outline too
+    QColor ink = QColor(0x2a, 0x2f, 0x3a); // not valid = a darker shade of what it goes around
+    int hold = 1;            // the model moves every so many frames, as in hand-drawn animation
+    QString key() const;
+    bool operator==(const Cartoon& o) const { return key() == o.key(); }
 };
 
 struct Part {
@@ -105,6 +128,8 @@ struct Part {
     QString voice;           // a mouth: the clips it speaks, with spaces in between
     QHash<QString, QList<DrawingPtr>> wardrobe; // its drawings in the outfits that aren't worn now
     QList<DrawingPtr> drawings;
+    SolidPtr solid;          // a 3D model takes the place of the drawings; its one drawing only tells the size
+    Cartoon cartoon;
     QList<Pose> poses;     // sorted, never empty
 
     int drawingFrame(int frame) const { return loopTo > 0 && frame > loopTo ? loopFrom + (frame - loopFrom) % (loopTo - loopFrom + 1) : frame; }
@@ -142,6 +167,10 @@ struct Change {
     int order = 0;
     int from = -1, drawing = -1; // shows `drawing` where the part would show `from`
     QList<QPointF> bend;
+    bool gone = false;               // isn't seen from there (goes away in the middle of the way, never half see-through)
+    int whole = -1;                  // the view is one picture of everything: this drawing (all of the front view in one) turns into it, ...
+    bool atOnce = false;             // ... and the parts that are in it make room as soon as the turn begins
+    QMap<QString, double> dials;     // added up
     bool any() const;
     static Change between(const Pose& before, const Pose& now);
     void put(Pose* p, double much) const; // much: 0 = not at all, 1 = all of it
@@ -163,6 +192,7 @@ struct Control {
     QString id, root;                // root = the part it belongs to, with everything attached
     Kind kind = Face;
     bool on = true;
+    bool blend = true;               // a view with another drawing: one turns into the other. Off = they are swapped halfway
     QList<Look> looks;
     QList<Key> keys;                 // sorted
     QPointF at(int frame) const;

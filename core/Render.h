@@ -28,6 +28,7 @@ QImage renderFrame(const Scene& s, int frame, const QSize& size, const QSize& ou
 // The part under a point (front first), only where it isn't see-through. Hidden and locked ones are passed over.
 int partAt(const Scene& s, int frame, const QPointF& at, const QSet<QString>& only = {});
 // Is something of this drawing there? `at` in the space of the part, bent as in the pose.
+bool drawnAt(const Part& part, const Pose& p, const QPointF& at); // as it stands in the pose, with its views and bends
 bool drawnAt(const Drawing& d, const Bend& b, const Pose& p, const QPointF& at);
 
 // The faint copies of a part: frames that look different from this one and from each other, the farthest first.

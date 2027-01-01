@@ -136,10 +136,18 @@ QImage Drawing::reduced(double scale, int* level) const
     return m_levels[want - 1];
 }
 
+QString Cartoon::key() const
+{
+    QStringList l{QString::number(shade), ink.isValid() ? ink.name() : QString(), QString::number(inner)};
+    for (double v : {lightX, lightY, lightZ, edge, dark, round, line, double(hold)})
+        l << QString::number(v, 'f', 4);
+    return l.join(',');
+}
+
 bool Pose::sameLook(const Pose& o) const
 {
     return pos == o.pos && angle == o.angle && sx == o.sx && sy == o.sy && slant == o.slant && opacity == o.opacity
-        && drawing == o.drawing && order == o.order && bend == o.bend;
+        && drawing == o.drawing && order == o.order && bend == o.bend && dials == o.dials && blend == o.blend && blendFrom == o.blendFrom && blendTo == o.blendTo;
 }
 
 void Pose::setBent(int i, const QPointF& v)
@@ -161,6 +169,14 @@ Pose Pose::between(const Pose& a, const Pose& b, double t)
     p.opacity = mix(a.opacity, b.opacity);
     for (int i = 0; i < std::max(a.bend.size(), b.bend.size()); ++i)
         p.setBent(i, mix(a.bent(i), b.bent(i)));
+    if (!a.dials.isEmpty() || !b.dials.isEmpty()) {
+        for (auto it = b.dials.begin(); it != b.dials.end(); ++it)
+            p.dials.insert(it.key(), 0);
+        for (auto it = p.dials.begin(); it != p.dials.end(); ++it)
+            it.value() = mix(a.dials.value(it.key()), b.dials.value(it.key()));
+    }
+    if (a.blendFrom == b.blendFrom && a.blendTo == b.blendTo)
+        p.blend = mix(a.blend, b.blend);
     return p;
 }
 
@@ -273,6 +289,14 @@ void Part::removeDrawing(int index)
     for (Pose& p : poses)
         if (p.drawing >= index && p.drawing > 0)
             --p.drawing; // frames that used it show the one before it
+    for (Pose& p : poses)
+        if (p.blendFrom == index || p.blendTo == index) {
+            p.blendFrom = p.blendTo = -1;
+            p.blend = 0;
+        } else {
+            p.blendFrom -= p.blendFrom > index;
+            p.blendTo -= p.blendTo > index;
+        }
 }
 
 void Part::changeRange(int from, int to, int length, const Pose& was, const Pose& is)
@@ -297,6 +321,10 @@ void Part::changeRange(int from, int to, int length, const Pose& was, const Pose
         for (int i = 0; i < std::max(is.bend.size(), was.bend.size()); ++i)
             if (is.bent(i) != was.bent(i))
                 p.setBent(i, p.bent(i) + is.bent(i) - was.bent(i));
+        for (const auto& d : {is.dials, was.dials})
+            for (auto it = d.begin(); it != d.end(); ++it)
+                if (const double k = is.dials.value(it.key()) - was.dials.value(it.key()); k != 0 && (&d == &is.dials || !is.dials.contains(it.key())))
+                    p.dials[it.key()] += k;
     }
 }
 
@@ -465,6 +493,14 @@ void Scene::place(Stand* s) const
     }
 }
 
+// 3D models that move every so many frames only
+static void holdStill(const Scene& s, int frame, bool helping, Stand* st)
+{
+    for (int i = 0; i < s.parts.size(); ++i)
+        if (const int h = s.parts[i].cartoon.hold; s.parts[i].solid && h > 1 && (frame - 1) % h)
+            st->pose[i].dials = s.stand(frame - (frame - 1) % h, false, helping).pose[i].dials;
+}
+
 Stand Scene::stand(int frame, bool pins, bool helping) const
 {
     Stand s;
@@ -481,6 +517,7 @@ Stand Scene::stand(int frame, bool pins, bool helping) const
             Character::note(hand, &s);
         return s;
     }
+    holdStill(*this, frame, helping, &s);
     QList<Pose> before = s.pose;
     for (int i = 0; i < parts.size(); ++i) {
         const Part& p = parts[i];
@@ -732,6 +769,7 @@ void Scene::removeDrawing(int part, int index)
             if (auto it = l.parts.find(p.id); it != l.parts.end()) {
                 it->from = moved(it->from, std::max(0, index - 1));
                 it->drawing = moved(it->drawing, -1);
+                it->whole = moved(it->whole, -1);
             }
 }
 

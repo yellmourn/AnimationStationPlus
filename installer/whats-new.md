@@ -1,22 +1,20 @@
-**Sound, voices, and characters that help you.** Two stages in one: everything below is new.
+**Heads that turn, and still look drawn.** In two ways: with your own drawings, or with a 3D model. Plus lessons for everything the program can do.
 
-**Sound**
-- Add music, voices and effects: drop a sound file on the window or use Sound > Add Sound. Each sound is a strip at the top of the timeline that you can move, shorten and split.
-- Set the volume and let a sound fade in and out. Hear the sound while you play or step through the animation.
-- Record your voice with a microphone while the animation plays.
-- Videos have the sound in them. A GIF can't hold sound, and the program says so.
+**Turn a head with drawings**
+- Draw a head from the front, halfway and from the side. The program turns them into each other, so the head moves smoothly from one to the next.
+- Character > Turnaround from Drawings takes your picture files. The other side is made by mirroring, or from drawings of your own.
+- Layered files (PSD) work best: eyes and mouth stay parts of their own, so the face still blinks and speaks while it turns. A plain picture works too, but then the face is one piece.
+- The practice character now turns all the way to the side.
 
-**Talking**
-- "Make the Mouth Speak" listens to a voice and picks the mouth drawing for every frame. No mouth drawings yet? It can add a ready-made set.
-- Every mouth shape can be corrected by hand afterwards.
+**3D models that look like a cartoon**
+- File > Import 3D Model (.glb, .gltf, .vrm, .fbx, .obj), or drop one on the window. It is drawn in flat colors with an ink line and one flat shadow.
+- The new 3D panel turns the whole model or a single joint, sets expressions when the model has them, and sets light, shadow and lines.
+- Turn it with poses like any other part. "It moves" can hold every picture for 2 or 3 frames, as in hand-drawn animation.
+- No model at hand? Character > Practice Head in 3D gives you ours.
 
-**Characters**
-- Turn a head or body and change the face by dragging a dot on a board. Make your own turns and expressions by posing them once.
-- Walking, blinking, breathing and swinging hair run by themselves. What you pose by hand always wins, and each one can be turned into ordinary poses.
-- Ready movements such as jump, wave, nod and shrug, and movements of your own that you can use on other characters.
-- Outfits, and changing one color on a whole character.
-- Character > Practice Character gives you a complete one to try all of this on.
+**Lessons**
+- Help > Lessons, or F1: short lessons that show you step by step where to click, with practice files. Two of them are about heads that turn.
 
 Your projects from earlier versions open as before. Once saved here, they need this version or a newer one.
 
-**Not tried on a real PC yet.** Automatic checks ran on a Windows machine at GitHub that has no speakers and no microphone. Nobody has listened to the playback or recorded a voice with it. The mouth shapes were checked with a voice made by a computer, not with a person's.
+**Not tried on a real PC yet.** Automatic checks ran on a Windows machine at GitHub. Large 3D models may play slowly in the window; saved videos are always at full speed. Movements stored inside a 3D file are not used yet. Drawn heads turn from side to side, not around to the back; 3D models turn all the way.

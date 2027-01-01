@@ -18,7 +18,7 @@ bool Change::any() const
     for (const QPointF& b : bend)
         bent = bent || std::hypot(b.x(), b.y()) > 1e-6;
     return std::hypot(pos.x(), pos.y()) > 1e-6 || std::abs(angle) > 1e-6 || std::abs(sx - 1) > 1e-9 || std::abs(sy - 1) > 1e-9 || std::abs(slant) > 1e-6
-        || std::abs(opacity - 1) > 1e-9 || order || drawing >= 0 || bent;
+        || std::abs(opacity - 1) > 1e-9 || order || drawing >= 0 || bent || gone || !dials.isEmpty();
 }
 
 Change Change::between(const Pose& a, const Pose& b)
@@ -35,6 +35,12 @@ Change Change::between(const Pose& a, const Pose& b)
     c.drawing = b.drawing != a.drawing ? b.drawing : -1;
     for (int i = 0; i < std::max(a.bend.size(), b.bend.size()); ++i)
         c.bend.append(b.bent(i) - a.bent(i));
+    for (auto it = b.dials.begin(); it != b.dials.end(); ++it)
+        if (const double d = it.value() - a.dials.value(it.key()); std::abs(d) > 1e-9)
+            c.dials.insert(it.key(), d);
+    for (auto it = a.dials.begin(); it != a.dials.end(); ++it)
+        if (!b.dials.contains(it.key()) && std::abs(it.value()) > 1e-9)
+            c.dials.insert(it.key(), -it.value());
     return c;
 }
 
@@ -49,6 +55,10 @@ void Change::put(Pose* p, double t) const
     for (int i = 0; i < bend.size(); ++i)
         if (bend[i] != QPointF())
             p->setBent(i, p->bent(i) + bend[i] * t);
+    for (auto it = dials.begin(); it != dials.end(); ++it)
+        p->dials[it.key()] += it.value() * t;
+    if (gone && t >= (atOnce ? 0.5 : 0.6))
+        p->opacity = 0;
     if (t >= 0.5) {
         p->order += order;
         if (drawing >= 0 && p->drawing == from) // (another drawing chosen by hand stays)
@@ -179,7 +189,7 @@ double noise(const QString& id, int n) // always the same for the same helper
 
 bool active(const Helper& h, int f) { return h.on && f >= h.first && (!h.last || f <= h.last); }
 
-void blink(const Helper& h, int f, const Part& p, Pose* q)
+void blink(const Helper& h, int f, const Part& p, int own, Pose* q)
 {
     const double every = std::max(4.0, h.every);
     const int lasts = std::max(1, h.lasts);
@@ -192,9 +202,10 @@ void blink(const Helper& h, int f, const Part& p, Pose* q)
         if (q->drawing == h.closed || q->drawing == h.half)
             return; // closed by hand already
         const int d = half ? h.half : h.closed;
-        if (d >= 0 && d < p.drawings.size())
+        const bool turned = q->drawing != own || q->blend > 0; // (seen from another side: the closed eye was drawn from the front)
+        if (!turned && d >= 0 && d < p.drawings.size())
             q->drawing = d;
-        else if (h.closed < 0)
+        else if (h.closed < 0 || turned)
             resize(q, p.pivot, 1, half ? 0.5 : 0.1, center(p, q->drawing));
         return;
     }
@@ -437,7 +448,7 @@ quint64 content(const Scene& s)
             m(q.frame), m(q.pos), m(q.angle), m(q.sx), m(q.sy), m(q.slant), m(q.drawing), m(q.move), m(q.pin), m(q.bend);
     }
     for (const Control& c : s.controls) {
-        m(c.root), m(c.on), m(c.kind);
+        m(c.root), m(c.on), m(c.kind), m(c.blend);
         for (const Control::Key& k : c.keys)
             m(k.frame), m(k.at), m(k.move);
         for (const Look& l : c.looks) {
@@ -555,25 +566,82 @@ void note(const QList<Pose>& hand, Stand* st)
     }
 }
 
+// Views with drawings of their own: the two that count most turn into each other.
+static void blend(const Control& c, const QList<double>& w, const QString& part, int own, Pose* p)
+{
+    QMap<int, double> much;
+    double rest = 1;
+    const int drawn = own;
+    for (int i = 0; i < c.looks.size(); ++i) {
+        if (w[i] <= 1e-6 || std::abs(c.looks[i].at.x()) < std::abs(c.looks[i].at.y())) // (up and down go on top)
+            continue;
+        const auto it = c.looks[i].parts.find(part);
+        if (it != c.looks[i].parts.end() && it->whole >= 0 && it->from == drawn)
+            own = it->whole; // (it looks the same: the front view in one picture)
+        much[it != c.looks[i].parts.end() && it->drawing >= 0 && it->from == drawn ? it->drawing : drawn] += w[i];
+        rest -= w[i];
+    }
+    much[drawn] += std::max(0.0, rest);
+    if (own != drawn)
+        much[own] += much.take(drawn);
+    int a = -1, b = -1;
+    for (auto it = much.begin(); it != much.end(); ++it)
+        if (it.value() > 1e-6) {
+            if (a < 0 || it.value() > much[a])
+                b = a, a = it.key();
+            else if (b < 0 || it.value() > much[b])
+                b = it.key();
+        }
+    p->drawing = a;
+    p->blendFrom = p->blendTo = -1;
+    p->blend = 0;
+    if (b >= 0) {
+        p->blendFrom = std::min(a, b);
+        p->blendTo = std::max(a, b);
+        p->blend = much[p->blendTo] / (much[a] + much[b]);
+    }
+}
+
 void help(const Scene& s, int f, Stand* st)
 {
     for (const Control& c : s.controls) {
         const int root = s.indexOf(c.root);
         if (!c.on || root < 0 || c.keys.isEmpty())
             continue;
-        const QList<double> w = c.weights(c.at(f));
+        const QPointF at = c.at(f);
+        const QList<double> w = c.weights(at);
+        QHash<int, int> own; // the drawing a part has without the board
+        if (c.kind == Control::Turn && c.blend)
+            for (const Look& l : c.looks)
+                for (auto it = l.parts.begin(); it != l.parts.end(); ++it)
+                    if (it->drawing >= 0)
+                        if (const int k = s.indexOf(it.key()); k >= 0 && it->drawing < s.parts[k].drawings.size())
+                            own.insert(k, st->pose[k].drawing);
         for (int i = 0; i < c.looks.size(); ++i)
             if (w[i] > 1e-6)
                 for (auto it = c.looks[i].parts.begin(); it != c.looks[i].parts.end(); ++it)
                     if (const int k = s.indexOf(it.key()); k >= 0)
                         it->put(&st->pose[k], w[i]);
+        if (c.blend) { // between two views it isn't seen in, it isn't seen either
+            QHash<QString, double> gone;
+            for (int i = 0; i < c.looks.size(); ++i)
+                if (w[i] > 1e-6)
+                    for (auto it = c.looks[i].parts.begin(); it != c.looks[i].parts.end(); ++it)
+                        if (it->gone)
+                            gone[it.key()] += it->atOnce && w[i] > 1e-3 ? 1 : w[i];
+            for (auto it = gone.begin(); it != gone.end(); ++it)
+                if (const int k = s.indexOf(it.key()); k >= 0 && it.value() >= 0.6)
+                    st->pose[k].opacity = 0;
+        }
+        for (auto o = own.begin(); o != own.end(); ++o)
+            blend(c, w, s.parts[o.key()].id, o.value(), &st->pose[o.key()]);
     }
     for (const Helper& h : s.helpers) {
         const int root = s.indexOf(h.root);
         if (root >= 0 && h.kind == Helper::Breathe && active(h, f))
             breathe(s, h, f, root, st);
         if (root >= 0 && h.kind == Helper::Blink && active(h, f))
-            blink(h, f, s.parts[root], &st->pose[root]);
+            blink(h, f, s.parts[root], s.parts[root].drawingIndex(f), &st->pose[root]);
     }
     s.place(st);
     for (const Helper& h : s.helpers)
@@ -712,6 +780,11 @@ bool toPoses(Scene* s, const QString& id)
                 q.drawing = d;
             else
                 q.drawing = c.drawing;
+            q.blend = a.pose[i].blend;
+            q.blendFrom = a.pose[i].blendFrom;
+            q.blendTo = a.pose[i].blendTo;
+            if (q.opacity > 0 && a.pose[i].opacity == 0)
+                q.opacity = 0;
             q.frame = f;
             q.move = Pose::Hold;
             if (!own && q.pin == Pose::PinHere)

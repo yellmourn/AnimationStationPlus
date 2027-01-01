@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
-project(AnimationStationPlus LANGUAGES CXX)
+project(AnimationStationPlus LANGUAGES C CXX)
 
-set(APP_VERSION "0.6.0" CACHE STRING "Version shown in the program")
+set(APP_VERSION "0.10.0" CACHE STRING "Version shown in the program")
 option(ASP_CHECKS "Build the automatic checks" ON)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -17,11 +17,19 @@ endif()
 
 find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Widgets Svg)
 
+# Reads .fbx and .obj (MIT or public domain, see its LICENSE)
+add_library(ufbx STATIC third_party/ufbx/ufbx.c)
+target_include_directories(ufbx SYSTEM PUBLIC third_party/ufbx)
+set_target_properties(ufbx PROPERTIES AUTOMOC OFF AUTORCC OFF)
+if(NOT MSVC)
+  target_compile_options(ufbx PRIVATE -w)
+endif()
+
 # Projects, posing, drawing and saving: no windows in here, the companion app will use it too.
 file(GLOB CORE CONFIGURE_DEPENDS core/*.cpp core/*.h)
 add_library(aspcore STATIC ${CORE})
 target_include_directories(aspcore PUBLIC core)
-target_link_libraries(aspcore PUBLIC Qt6::Core Qt6::Gui)
+target_link_libraries(aspcore PUBLIC Qt6::Core Qt6::Gui PRIVATE ufbx)
 if(WIN32)
   target_link_libraries(aspcore PUBLIC winmm)
 endif()
@@ -36,7 +44,16 @@ if(WIN32)
   target_link_libraries(aspapp PUBLIC dwmapi)
 endif()
 
-add_executable(AnimationStationPlus WIN32 src/main.cpp resources/resources.qrc)
+# Everything in resources/lessons goes into the program: a new lesson needs no line anywhere.
+file(GLOB_RECURSE LESSONS CONFIGURE_DEPENDS resources/lessons/*.*)
+set(LESSON_LIST "")
+foreach(f ${LESSONS})
+  file(RELATIVE_PATH name ${CMAKE_SOURCE_DIR}/resources/lessons ${f})
+  string(APPEND LESSON_LIST "<file alias=\"${name}\">${f}</file>\n")
+endforeach()
+file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/lessons.qrc CONTENT "<RCC><qresource prefix=\"/lessons\">\n@LESSON_LIST@</qresource></RCC>\n" @ONLY)
+
+add_executable(AnimationStationPlus WIN32 src/main.cpp resources/resources.qrc ${CMAKE_BINARY_DIR}/lessons.qrc)
 target_compile_definitions(AnimationStationPlus PRIVATE ASP_VERSION="${APP_VERSION}")
 target_link_libraries(AnimationStationPlus PRIVATE aspapp)
 if(WIN32)
@@ -46,6 +63,7 @@ endif()
 
 if(ASP_CHECKS)
   file(GLOB CHECKS CONFIGURE_DEPENDS tests/*.cpp tests/*.h)
-  add_executable(aspcheck ${CHECKS} resources/resources.qrc)
+  add_executable(aspcheck ${CHECKS} resources/resources.qrc ${CMAKE_BINARY_DIR}/lessons.qrc)
+  target_compile_definitions(aspcheck PRIVATE ASP_SOURCE="${CMAKE_SOURCE_DIR}")
   target_link_libraries(aspcheck PRIVATE aspapp)
 endif()

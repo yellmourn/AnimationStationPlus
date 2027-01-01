@@ -2,6 +2,10 @@
 
 #include "Character.h"
 #include "CharacterPanel.h"
+#include "ModelPanel.h"
+#include "Solid.h"
+#include "TurnDialog.h"
+#include "Turnaround.h"
 #include "Dialogs.h"
 #include "Lips.h"
 #include "Panels.h"
@@ -12,6 +16,7 @@
 #include "Timeline.h"
 
 #include <QActionGroup>
+#include <QApplication>
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QComboBox>
@@ -48,10 +53,11 @@
 using namespace Asp;
 
 namespace {
-constexpr int kLayoutVersion = 3; // raise it when panels change: saved arrangements from before are then left alone
+constexpr int kLayoutVersion = 4; // raise it when panels change: saved arrangements from before are then left alone
 const QStringList kSounds{"wav", "mp3", "ogg", "oga", "opus", "flac", "m4a", "aac", "wma", "aif", "aiff", "mp4", "mov", "mkv", "webm", "avi"};
 bool isSound(const QString& file) { return kSounds.contains(QFileInfo(file).suffix().toLower()); }
 const char* const kPictures = "Pictures (*.png *.jpg *.jpeg *.webp *.bmp *.psd *.psb)";
+const char* const kModels = "3D models (*.glb *.gltf *.vrm *.fbx *.obj)";
 
 // The head of a panel, looking like a tab. Presses go through to the panel, so it can be dragged by it.
 class PanelHead : public QWidget
@@ -251,6 +257,7 @@ QAction* MainWindow::add(const QString& id, const QString& text, const QString& 
         m_icons.append({a, icon});
     if (run)
         connect(a, &QAction::triggered, this, run);
+    connect(a, &QAction::triggered, this, [this, id] { happened("command:" + id); });
     addAction(a);
     m_actions.insert(id, a);
     return a;
@@ -379,6 +386,34 @@ void MainWindow::makeActions()
         });
     });
     // Part
+    add("model-import", "Import 3&D Model…", "cube", {}, [this] {
+        QSettings s;
+        const QString f = QFileDialog::getOpenFileName(this, "Import 3D Model", settingsDir(s, "paths/models", QStandardPaths::DocumentsLocation), kModels);
+        if (f.isEmpty())
+            return;
+        s.setValue("paths/models", QFileInfo(f).absolutePath());
+        importModel(f);
+    });
+    add("model-practice", "Practice Head in &3D", "turn-head", {}, [this] { addModel(Solid::practice(), "Practice Head"); });
+    m_actions.value("model-import")->setIconText("Import");
+    m_actions.value("model-practice")->setIconText("Practice Head");
+    add("turnaround", "&Turnaround from Drawings…", "turn-head", {}, [this] {
+        const int i = m_doc->selected();
+        if (i < 0)
+            return;
+        m_actions.value("play")->setChecked(false);
+        QSettings s;
+        TurnDialog d(m_doc->scene(), i, settingsDir(s, "paths/pictures", QStandardPaths::PicturesLocation), this);
+        if (d.exec() != QDialog::Accepted)
+            return;
+        QStringList notes;
+        QString why;
+        if (!turnaround(d.part(), d.files(), d.toTheLeft(), d.bothSides(), &notes, &why))
+            QMessageBox::warning(this, "Turnaround", why);
+        else if (!notes.isEmpty())
+            QMessageBox::information(this, "Turnaround", notes.join("\n\n"));
+    });
+    m_actions.value("turnaround")->setIconText("Turnaround from Drawings");
     add("rename", "&Rename", {}, {QKeySequence("F2")}, [this] { m_timeline->renamePart(m_doc->selected()); });
     add("duplicate", "&Duplicate", {}, {QKeySequence("Ctrl+D")}, [this] {
         const int i = m_doc->selected();
@@ -496,6 +531,7 @@ void MainWindow::makeActions()
                 return true;
             });
     });
+    add("lessons", "&Lessons…", {}, {QKeySequence("F1")}, [this] { showLessons(); });
     add("about", "&About AnimationStationPlus", {}, {}, [this] { AboutDialog(this).exec(); });
 
     makeCharacterActions();
@@ -913,7 +949,8 @@ int MainWindow::importSounds(const QStringList& files)
     for (const SoundPtr& s : std::as_const(all)) {
         const QString n = s->name.toLower();
         const bool voice = n.contains("voice") || n.contains("dialog") || n.contains("speech") || n.contains("line") || n.contains("record");
-        addSound(s, voice ? SoundTrack::Voice : s->seconds() > 20 ? SoundTrack::Music : SoundTrack::Effect, m_doc->frame());
+        const bool music = n.contains("music") || n.contains("song") || n.contains("theme");
+        addSound(s, voice ? SoundTrack::Voice : music || s->seconds() > 20 ? SoundTrack::Music : SoundTrack::Effect, m_doc->frame());
     }
     if (!problems.isEmpty())
         QMessageBox::warning(this, "Add Sound", "This could not be opened:\n\n" + problems.join('\n'));
@@ -1078,7 +1115,7 @@ void MainWindow::makeMenus()
         if (m_recent->isEmpty())
             m_recent->addAction("No projects yet")->setEnabled(false);
     });
-    fill(file, {"-", "save", "save-as", "-", "import", "sound-import", "export", "-", "exit"});
+    fill(file, {"-", "save", "save-as", "-", "import", "model-import", "sound-import", "export", "-", "exit"});
     fill(menuBar()->addMenu("&Edit"), {"undo", "redo", "-", "copy", "paste", "-", "choose-all", "choose-none", "-", "duplicate", "delete"});
     fill(menuBar()->addMenu("&View"), {"zoom-in", "zoom-out", "zoom-fit", "zoom-100", "-", "onion", "-", "theme", "intro"});
     fill(menuBar()->addMenu("&Play"), {"play", "loop", "sound-scrub", "-", "first", "prev", "next", "last", "-", "loop-start", "loop-stop", "loop-all"});
@@ -1103,20 +1140,20 @@ void MainWindow::makeMenus()
             m_attach->addAction("There is no other part")->setEnabled(false);
     });
     QMenu* part = menuBar()->addMenu("P&art");
-    fill(part, {"new-part", "import", "-", "rename", "duplicate", "delete", "-"});
+    fill(part, {"new-part", "import", "model-import", "-", "rename", "duplicate", "delete", "-"});
     part->addMenu(m_attach);
     fill(part, {"detach", "select-up", "select-down", "-", "pin", "-", "forward", "backward", "front-here", "behind-here"});
     fill(menuBar()->addMenu("&Drawing"), {"drawing-new", "drawing-copy", "import-drawings", "-", "drawing-prev", "drawing-next", "-", "drawing-rename", "drawing-delete", "-", "brush-smaller", "brush-larger"});
     QMenu* animation = menuBar()->addMenu("A&nimation");
     fill(animation, {"pose-add", "pose-remove", "pose-reset", "family", "-", "pose-prev", "pose-next", "-", "to-frames", "repeat", "frame-insert", "frame-remove", "-", "length", "speed", "size", "background"});
-    fill(menuBar()->addMenu("&Character"), {"character-new", "mouth-new", "roles", "-", "walk", "blink", "breathe", "swing", "-", "movements", "movement-save"});
+    fill(menuBar()->addMenu("&Character"), {"character-new", "model-practice", "mouth-new", "roles", "turnaround", "-", "walk", "blink", "breathe", "swing", "-", "movements", "movement-save"});
     fill(menuBar()->addMenu("&Sound"), {"sound-import", "sound-record", "-", "lips", "-", "sound-split", "sound-delete", "sound-length"});
     QMenu* windows = menuBar()->addMenu("&Windows");
     for (QDockWidget* d : m_docks)
         windows->addAction(d->toggleViewAction());
     windows->addSeparator();
     windows->addMenu(m_layouts);
-    fill(menuBar()->addMenu("&Help"), {"about"});
+    fill(menuBar()->addMenu("&Help"), {"lessons", "-", "about"});
     m_poseMenu = new QMenu(this);
     fill(m_poseMenu, {"pose-add", "pose-remove", "copy", "paste", "-", "repeat", "to-frames", "frame-insert", "frame-remove", "-", "drawing-new", "drawing-copy", "-"});
     m_poseMenu->addMenu(m_attach);
@@ -1802,7 +1839,7 @@ void MainWindow::makePanels()
     auto* row = new QHBoxLayout(middle);
     row->setContentsMargins(0, 0, 0, 0);
     row->setSpacing(2);
-    row->addWidget(makeTools());
+    row->addWidget(m_toolColumn = makeTools());
     auto* right = new QVBoxLayout;
     right->setSpacing(0);
     right->addWidget(m_canvas, 1);
@@ -1838,13 +1875,16 @@ void MainWindow::makePanels()
     dock("character", "Character", scrolled(m_character));
     m_sound = new SoundPanel(m_doc, command);
     dock("sound", "Sound", scrolled(m_sound));
+    m_model = new ModelPanel(m_doc, command, [this](const QString& n, const QString& k, const std::function<void(Asp::Pose&)>& c) { editPose(n, k, c); });
+    connect(m_model, &ModelPanel::say, this, &MainWindow::say);
+    dock("model", "3D", scrolled(m_model));
 }
 
 void MainWindow::layout(bool drawing)
 {
     setCorner(Qt::BottomRightCorner, Qt::BottomDockWidgetArea);
     setCorner(Qt::BottomLeftCorner, Qt::BottomDockWidgetArea);
-    QDockWidget *options = m_docks[0], *pose = m_docks[1], *time = m_docks[2], *drawings = m_docks[3], *color = m_docks[4], *character = m_docks[5], *sound = m_docks[6];
+    QDockWidget *options = m_docks[0], *pose = m_docks[1], *time = m_docks[2], *drawings = m_docks[3], *color = m_docks[4], *character = m_docks[5], *sound = m_docks[6], *model = m_docks[7];
     for (QDockWidget* d : m_docks) {
         d->setFloating(false);
         removeDockWidget(d);
@@ -1854,6 +1894,7 @@ void MainWindow::layout(bool drawing)
     addDockWidget(Qt::BottomDockWidgetArea, time);
     tabifyDockWidget(options, character);
     tabifyDockWidget(character, sound);
+    tabifyDockWidget(sound, model);
     tabifyDockWidget(pose, drawings);
     tabifyDockWidget(drawings, color);
     for (QDockWidget* d : m_docks)
@@ -1922,7 +1963,7 @@ void MainWindow::refreshState()
     const bool free = part && !part->locked;
     for (const char* id : {"rename", "duplicate", "forward", "backward", "pose-prev", "pose-next", "copy"})
         m_actions.value(id)->setEnabled(part);
-    for (const char* id : {"roles", "movements", "movement-save", "walk", "blink", "breathe", "swing"})
+    for (const char* id : {"roles", "turnaround", "movements", "movement-save", "walk", "blink", "breathe", "swing"})
         m_actions.value(id)->setEnabled(part);
     const bool clip = m_doc->sound();
     for (const char* id : {"sound-split", "sound-delete", "sound-length"})
@@ -1930,6 +1971,10 @@ void MainWindow::refreshState()
     m_actions.value("lips")->setEnabled(std::any_of(s.sounds.begin(), s.sounds.end(), [](const SoundTrack& t) { return !t.clips.isEmpty(); }));
     for (const char* id : {"delete", "pose-add", "pose-reset", "to-frames", "front-here", "behind-here", "pin", "import-drawings", "drawing-copy", "drawing-rename"})
         m_actions.value(id)->setEnabled(free);
+    if (part && part->solid)
+        for (const char* id : {"import-drawings", "drawing-copy", "drawing-rename"})
+            m_actions.value(id)->setEnabled(false);
+    m_actions.value("drawing-new")->setEnabled(!part || !part->solid);
     if (clip)
         m_actions.value("delete")->setEnabled(true);
     m_actions.value("paste")->setEnabled(!m_copied.isEmpty());
@@ -2063,11 +2108,13 @@ void MainWindow::setPlaying(bool on)
     m_drawings->setPaused(on);
     m_character->setPaused(on);
     m_sound->setPaused(on);
+    m_model->setPaused(on);
     m_canvas->setPlaying(on);
     if (!on) {
         m_drawings->refresh();
         m_character->refresh();
         m_sound->refresh();
+        m_model->refresh();
     }
     m_actions.value("play")->setText(on ? "&Pause" : "&Play");
     refreshIcons();
@@ -2110,6 +2157,88 @@ void MainWindow::playTick()
         f = s.loopStart + (f - s.loopStart) % (s.loopStop - s.loopStart + 1);
     }
     m_doc->setFrame(f);
+}
+
+static bool isModel(const QString& file)
+{
+    return QStringList{"glb", "gltf", "vrm", "fbx", "obj"}.contains(QFileInfo(file).suffix().toLower());
+}
+
+bool MainWindow::importModel(const QString& file)
+{
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    QString why;
+    const SolidPtr s = Solid::fromFile(file, &why);
+    QApplication::restoreOverrideCursor();
+    if (!s) {
+        QMessageBox::warning(this, "Import 3D Model", "\"" + QFileInfo(file).fileName() + "\" could not be opened.\n\n" + why);
+        return false;
+    }
+    addModel(s, s->name);
+    return true;
+}
+
+void MainWindow::addModel(const SolidPtr& solid, const QString& name)
+{
+    if (!solid)
+        return;
+    Part p = Toon::part(solid, name);
+    editScene("Add 3D Model", [&](Project& n) {
+        p.color = partColor(int(n.scenes[0].parts.size()));
+        p.poses[0].pos = {n.size.width() / 2.0, n.size.height() / 2.0};
+        p.poses[0].sx = p.poses[0].sy = std::min(n.size.width(), n.size.height()) * 0.9 / Toon::kSide;
+        n.scenes[0].parts.prepend(p);
+        return true;
+    });
+    m_doc->select(p.id);
+    raise("model");
+    say("Drag the ball in the 3D panel to turn it.");
+}
+
+bool MainWindow::turnaround(const QString& partId, const QStringList& files, bool left, bool both, QStringList* notes, QString* error)
+{
+    Project next = m_doc->project();
+    Scene& s = next.scenes[0];
+    const int root = s.indexOf(partId), f = m_doc->frame();
+    if (root < 0)
+        return false;
+    if (s.parts[root].solid) {
+        *error = "This is a 3D model. Turn it in the 3D panel, or press Simple Turn to get it on the board.";
+        return false;
+    }
+    if (std::none_of(s.parts.begin(), s.parts.end(), [](const Part& q) { return !q.role.isEmpty(); }))
+        Character::guessRoles(&s, Character::rootOf(s, root));
+    // What was there before makes room, or the old views would stand between the new ones
+    Turnaround::clear(&s, root);
+    bool any = false, moved = false;
+    for (int i = 0; i < 2 && i < files.size(); ++i) { // the three-quarter view, the side view
+        if (files[i].isEmpty())
+            continue;
+        const auto read = Turnaround::fromFile(s, root, files[i], error);
+        if (read.isEmpty())
+            return false;
+        bool fitted = false;
+        const auto view = Turnaround::fitted(s, root, f, read, &fitted);
+        moved = moved || fitted;
+        const double at = i ? 1 : 0.5;
+        const QString names[2] = {i ? "Left" : "Half left", i ? "Right" : "Half right"};
+        if (!Turnaround::add(&s, root, f, names[left ? 0 : 1], {left ? -at : at, 0}, view, notes, error))
+            return false;
+        if (both && !Turnaround::add(&s, root, f, names[left ? 1 : 0], {left ? at : -at, 0}, Turnaround::mirrored(s, root, f, view), nullptr, error))
+            return false;
+        any = true;
+    }
+    if (!any) {
+        *error = "Choose at least one picture.";
+        return false;
+    }
+    notes->removeDuplicates();
+    if (moved)
+        notes->append("The pictures had another size or place than the head in the scene, so they were fitted to it.");
+    m_doc->apply(next, "Turnaround");
+    raise("character");
+    say("Now drag the point on the left board: the head turns.");
+    return true;
 }
 
 static QImage readPicture(const QString& file, QString* problem)
@@ -2181,6 +2310,10 @@ int MainWindow::importPictures(const QStringList& all)
     QStringList files, sounds;
     int layered = 0;
     for (const QString& file : all) {
+        if (isModel(file)) {
+            layered += importModel(file);
+            continue;
+        }
         if (isSound(file)) {
             sounds << file;
             continue;
@@ -2260,6 +2393,7 @@ void MainWindow::open(const QString& file)
     m_doc->reset(p, file, true);
     m_canvas->fit();
     remember(file);
+    happened("event:opened");
     if (!notes.isEmpty())
         QMessageBox::information(this, "Open Project", notes.join("\n\n"));
 }
@@ -2285,6 +2419,7 @@ bool MainWindow::saveTo(const QString& file)
     m_recovery->clear();
     m_storedState = m_doc->stateId();
     remember(file);
+    happened("event:saved");
     return true;
 }
 
@@ -2340,6 +2475,7 @@ void MainWindow::exportFile()
     s.setValue("paths/exports", QFileInfo(file).absolutePath());
     if (!runExport(m_doc->project(), choice, file, this))
         return;
+    happened("event:exported");
     QMessageBox done(QMessageBox::Information, d.windowTitle(), QString("\"%1\" is ready (%2 MB).").arg(QFileInfo(file).fileName()).arg(QFileInfo(file).size() / 1e6, 0, 'f', 1),
                      QMessageBox::Ok, this);
     auto* watch = done.addButton("Open It", QMessageBox::ActionRole);

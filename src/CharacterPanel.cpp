@@ -122,6 +122,7 @@ protected:
         QFont f = font();
         f.setPixelSize(10);
         p.setFont(f);
+        QList<QRectF> taken;
         for (const auto& l : std::as_const(m_looks)) {
             const QPointF q = toWidget(l.second);
             p.setPen(Qt::NoPen);
@@ -130,6 +131,15 @@ protected:
             const int w = p.fontMetrics().horizontalAdvance(l.first) + 4;
             QRectF t(q.x() - w / 2.0, q.y() + (l.second.y() < -0.01 ? -17 : 4), w, 13);
             t.moveLeft(std::clamp(t.left(), 2.0, std::max(2.0, width() - w - 2.0)));
+            auto covered = [&] { return std::any_of(taken.begin(), taken.end(), [&](const QRectF& o) { return o.intersects(t); }); };
+            for (double down : {0.0, 13.0, -21.0, -34.0, 26.0}) { // names never lie on each other
+                const double top = q.y() + (l.second.y() < -0.01 ? -17 : 4);
+                t.moveTop(top + down);
+                if (!covered())
+                    break;
+                t.moveTop(top);
+            }
+            taken.append(t);
             QColor back = k.field;
             back.setAlphaF(0.75f);
             p.fillRect(t, back);
@@ -309,6 +319,10 @@ CharacterPanel::CharacterPanel(Document* doc, const std::function<QAction*(const
         });
     }
     a->addWidget(m_boards);
+    auto* views = new QToolButton;
+    views->setDefaultAction(command("turnaround"));
+    views->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    a->addWidget(views);
     auto* tr = new QHBoxLayout;
     m_takes = new QSpinBox;
     m_takes->setRange(0, 1000);
@@ -426,11 +440,12 @@ bool CharacterPanel::event(QEvent* e)
 {
     const bool done = QWidget::event(e);
     if (e->type() == QEvent::LayoutRequest || e->type() == QEvent::Resize) // (the scroll area doesn't notice by itself)
-        QTimer::singleShot(0, this, [this] {
-            const int high = std::max(minimumSizeHint().height(), parentWidget() ? parentWidget()->height() : 0);
-            if (height() != high)
-                resize(width(), high);
-        });
+        for (int ms : {0, 50}) // (texts and buttons that show for the first time get their real size a little later)
+            QTimer::singleShot(ms, this, [this] {
+                const int high = std::max(minimumSizeHint().height(), parentWidget() ? parentWidget()->height() : 0);
+                if (height() != high)
+                    resize(width(), high);
+            });
     return done;
 }
 
@@ -543,6 +558,17 @@ void CharacterPanel::padMenu(Control::Kind k, int look, const QPoint& at)
             });
         });
         m.addSeparator();
+    }
+    if (k == Control::Turn) {
+        QAction* blend = m.addAction("Drawings Turn into Each Other");
+        blend->setCheckable(true);
+        blend->setChecked(m_doc->scene().controls[c].blend);
+        connect(blend, &QAction::triggered, this, [=](bool on) {
+            edit(on ? "Blend Drawings" : "Swap Drawings", [&](Project& p) {
+                p.scenes[0].controls[c].blend = on;
+                return true;
+            });
+        });
     }
     connect(m.addAction("Turn into Ordinary Poses"), &QAction::triggered, this, [=] {
         edit("Turn into Poses", [&](Project& p) { return Character::toPoses(&p.scenes[0], p.scenes[0].controls[c].id); });
