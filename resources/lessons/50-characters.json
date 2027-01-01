@@ -1,0 +1,64 @@
+{
+ "group": "Characters that help you",
+ "lessons": [
+  {"id": "boards", "title": "Turn the head, change the face", "minutes": 4, "scene": "character",
+   "about": "Drag a point on a board and the character looks to the side, smiles or gets angry.",
+   "steps": [
+    ["This is the practice character. You get it in your own projects with {menu:character-new}. Drag the point on the left board to the side.", "control:character/Turn board", "change:Turn"],
+    ["Go to frame 30.", "frame:30", "frame:30"],
+    ["Drag the point back to the middle. The character turns to us just before frame 30.", "control:character/Turn board", "change:Turn"],
+    ["Go to frame 50.", "frame:50", "frame:50"],
+    ["Now the face: drag the point on the right board to Happy. Halfway is half a smile.", "control:character/Expression board", "change:Expression"],
+    ["*A change takes* tells how many frames it takes to get there.", "control:character/A change takes", ""],
+    ["Go back to frame 1 and play it.", "command:play", "playing"]
+   ]},
+  {"id": "expression", "title": "Make your own expression", "minutes": 4, "scene": "character",
+   "about": "Pose the face once, keep it under a name, and use it as often as you like.",
+   "steps": [
+    ["Press the plus under the right board.", "control:character/New expression", "change:New Expression"],
+    ["Click the eyebrow on the right side.", "part:Right eyebrow", "select:Right eyebrow"],
+    ["Turn it or drag it up, until the character looks doubtful. Change more parts if you like.", "part:Right eyebrow", "change"],
+    ["Type a name for it, click the board where it belongs, and press *Keep*.", "control:character/Keep", "change:Keep Look"],
+    ["Drag the point to your expression to use it.", "control:character/Expression board", "change:Expression"],
+    ["New views of the head work the same way, with the plus under the left board.", "control:character/New view", ""]
+   ]},
+  {"id": "walk", "title": "Walk, blink and breathe", "minutes": 4, "scene": "character-quiet",
+   "about": "Some things a character can do by itself, without a single pose from you.",
+   "steps": [
+    ["Go to frame 80: type 80 in the field *Frame* at the top. That is when the character should have arrived.", "frame:80", "frame:80"],
+    ["Let it walk in with {menu:walk}.", "menu:walk", "change:Add Walk"],
+    ["Go back to the start with {keys:first} and play it. The character comes from outside the picture.", "command:play", "playing"],
+    ["Stop it, and try another *Way of walking*.", "control:character/Way of walking", "change:Moves by Itself"],
+    ["Now {menu:blink}.", "menu:blink", "change:Add Blink"],
+    ["And {menu:breathe}.", "menu:breathe", "change:Add Breathe"],
+    ["Hair can move too. Click the ponytail.", "part:Ponytail", "select:Ponytail"],
+    ["Let it swing with {menu:swing}.", "menu:swing", "change:Add Swing"],
+    ["Everything is in this list. Take the tick away to pause something. Poses you make by hand always come on top.", "control:character/Moves by itself", ""],
+    ["The key button turns the chosen line into ordinary poses, for when you want to change every frame yourself.", "control:character/Turn it into ordinary poses", "change:Turn into Poses"]
+   ]},
+  {"id": "movements", "title": "Use ready movements", "minutes": 3, "scene": "character",
+   "about": "Let the character wave, jump or nod, and keep movements of your own.",
+   "steps": [
+    ["Go to frame 10.", "frame:10", "frame:10"],
+    ["Open {menu:movements}, click *Wave, right arm* and press *Use It from This Frame On*.", "command:movements", "change"],
+    ["Play it.", "command:play", "playing"],
+    ["Stop it. These are ordinary poses now, so you can change each of them. The arms have their squares in the timeline.", "timeline", "stopped"],
+    ["Made a movement you like? Choose its frames with Shift in the timeline and use {menu:movement-save}. It then works on your other characters too.", "menu:movement-save", ""]
+   ]},
+  {"id": "outfit", "title": "Change clothes and colors", "minutes": 4, "scene": "character",
+   "about": "One character, several outfits. Every movement works with all of them.",
+   "steps": [
+    ["Click the body.", "part:Body", "select:Body"],
+    ["Press the plus beside *Outfit*, then *Make Outfit*.", "control:character/New outfit", "change:New Outfit"],
+    ["Press the bucket to swap a color. The first window asks for the old color and has it already. Choose the new one in the second window.", "control:character/Swap a color", "change:Swap Color"],
+    ["Choose *Standard* in the list to wear the old clothes again.", "control:character/Outfit", "change:Change Outfit"]
+   ]},
+  {"id": "roles", "title": "Tell who is who", "minutes": 2, "scene": "robot-joined",
+   "about": "Your own characters can walk and blink too, once the program knows which part is the leg and which the eye.",
+   "steps": [
+    ["Press *Who Is Who* in the Character panel.", "command:roles", "change:Who Is Who"],
+    ["Most names are understood already. In that window you can correct them: this robot has one part for both legs, so it can't walk, but it has eyes. Let it {menu:blink}.", "menu:blink", "change:Add Blink"],
+    ["Play it. Its drawing *Closed* was found by its name.", "command:play", "playing"]
+   ]}
+ ]
+}

@@ -13,6 +13,10 @@
 - `src/`: `Document` (apply/preview, undo, frame, selection, chosen frames), `Canvas` (posing; drawing and cutting in `CanvasDraw.cpp`, bending
   and pulling in `CanvasRig.cpp`), `Panels` (Color, Drawings), `Timeline` (also the list of parts), `MainWindow` (all commands in
   `makeActions`, ids in `m_actions`), `Dialogs`, `Splash`, `Theme` (colors, icons as SVG paths).
+- Home screen: `HomePage` (shows and asks), `MainWindow::showHome` (does the work). main.cpp starts there, a `MainWindow` made by the checks starts in the editor.
+  Every change of the document (`Document::changed`) closes it. While it shows, only the commands named in `lockForHome` work: a new command that makes
+  sense without a project goes on that list. Its Lessons button triggers the command "lessons". Saving puts `preview.png` into the project's folder.
+  The loading screen shows the animation and nothing else (Jason's wish). Checks: `ASP_ONLY=home,loading`.
 - A frame without a pose uses the last pose before it. A part's position is where its turning point is, in the drawing space of its parent.
   `Drawing::at` = where the picture lies in the space of its part, so a drawing can grow without anything moving. `Part::anchor` = the spot of the
   parent a part hangs on (it goes along when the parent bends).
@@ -36,6 +40,21 @@
 - Checks: `cmake -S . -B build -G Ninja && cmake --build build && QT_QPA_PLATFORM=offscreen build/aspcheck [folder for pictures]`. A new command or
   feature gets a check there. `ASP_AUTOSAVE_SECONDS` = shorter autosave. One part alone: `ASP_ONLY=studio` (names in `main`), timings: `ASP_ONLY=speed`, a small screen: `ASP_SMALL=0.4`.
   `ASP_ONLY=cartoon` = the new windows plus a small cartoon as MP4; `ASP_VOICE=<wav>` = a real sentence for it and for the listener check.
+- Lessons (Help > Lessons, F1; Jason's wish): **every feature comes with at least one lesson**, in the same pull request. They teach, and Jason tests new
+  versions with them. To add one, no existing file has to change:
+  1. `resources/lessons/<NN>-<topic>.json` = one heading of the list, in the order of the numbers (10 first steps, 20 posing, 30 drawing, 40 figures,
+     50 characters, 60 sound): `{"group", "lessons": [{"id", "title", "minutes", "about", "scene", "files", "steps": [[text, spot, done], ...]}]}`.
+     Signs for texts, spots and done: top of `src/LessonCoach.h`. One thing to do in each step, short everyday words. What leaves no undo step
+     can call `MainWindow::happened("event:<name>")`.
+  2. Something to practice on: `static LessonScene x("name", [](Asp::Project& p) { ... });` in any file of src (ours: `PracticeScenes.cpp`), built from
+     our own art: `Lessons::picture("art/robot.svg", "Head")` = one group of a drawing in resources/lessons/art. Files a person opens in a lesson
+     (pictures, sounds) lie in `resources/lessons/files/<set>/`, named in "files"; an .svg becomes a .png there. Only our own artwork.
+     `tools/practice_files.py` made the .psd and the sounds.
+  3. `static LessonPlay x("id", {{1, [](LessonTest& t) { ... }}, ...});` in a file of its own in tests (`LessonPlay.h`): plays every step that has
+     a sign for done. The checks fail without it, and when a text names something that doesn't exist.
+  Pins count from the frame they are set in, and only for later frames: such a step needs a "go to frame" in between.
+  Two runs of aspcheck at once need a HOME each (they share their settings). Also look at it with `ASP_SMALL=0.4`.
+  Check: `ASP_ONLY=lessons [ASP_LESSON=<id>] build/aspcheck <folder>` (a picture of every step in `<folder>/lessons`).
 - Every push to main publishes a release: one pull request for what belongs in one release, and rewrite `installer/whats-new.md` for it.
 - Something new by others needs an entry in resources/licenses/others.html.
 - Installer: `installer/AnimationStationPlus.iss`; raise `AgreementVersion` when the agreement's meaning changes. Silent installs need `/IAGREE`.
