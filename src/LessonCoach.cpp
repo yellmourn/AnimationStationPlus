@@ -272,14 +272,17 @@ void LessonCoach::place(bool choose)
     QRect r(pos(), size());
     if (!m_moved) {
         const auto inside = [this](const QRect& s) { return s.isEmpty() ? QRect() : QRect(parentWidget()->mapFromGlobal(s.topLeft()), s.size()); };
-        const QRect c = inside(m_host.rect("canvas")).adjusted(12, 12, -12, -12);
+        const QRect home = inside(m_host.rect("panel:home")); // there, away from its buttons and projects
+        const QRect c = (home.isEmpty() ? inside(m_host.rect("canvas")) : home).adjusted(12, 12, -12, -12);
         if (c.isEmpty())
             return;
         const auto corner = [&](int i) {
             r.moveTopLeft({i / 2 ? c.right() - r.width() + 1 : c.left(), i % 2 ? c.bottom() - r.height() + 1 : c.top()});
             return r;
         };
-        if (choose) {
+        if (!home.isEmpty()) {
+            m_corner = 3;
+        } else if (choose) {
             const QString about = m_step < m_lesson.steps.size() ? m_lesson.steps[m_step].spot : QString();
             const QRect spot = about == "canvas" ? QRect() : inside(m_host.rect(about)), part = inside(m_host.rect("part:" + m_host.state().part));
             const auto covers = [&](const QRect& q) {

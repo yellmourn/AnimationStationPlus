@@ -3,7 +3,6 @@
 #include <QGuiApplication>
 #include <QImageReader>
 #include <QPainter>
-#include <QPainterPath>
 #include <QScreen>
 #include <QThread>
 
@@ -18,7 +17,7 @@ Splash::Splash() : QWidget(nullptr, Qt::SplashScreen | Qt::FramelessWindowHint |
 {
     setAttribute(Qt::WA_TranslucentBackground);
     setWindowTitle("AnimationStationPlus");
-    resize(kSide, kSide + 74);
+    resize(kSide, kSide);
     if (QScreen* s = QGuiApplication::primaryScreen())
         move(s->availableGeometry().center() - rect().center());
     m_frames.resize(kFrames);
@@ -54,17 +53,7 @@ Splash::~Splash()
     delete m_reader;
 }
 
-void Splash::say(const QString& what)
-{
-    m_what = what;
-    update();
-}
-
-void Splash::ready()
-{
-    m_ready = true;
-    say("Ready");
-}
+void Splash::ready() { m_ready = true; }
 
 void Splash::tick()
 {
@@ -107,20 +96,4 @@ void Splash::paintEvent(QPaintEvent*)
     QPainter p(this);
     p.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
     p.drawImage(QRectF(0, 0, kSide, kSide), m_frames[m_at]);
-    // The words on a plate of their own, readable on any desktop
-    const QRectF plate(kSide / 2.0 - 140, kSide + 10, 280, 58);
-    p.setPen(Qt::NoPen);
-    p.setBrush(QColor(26, 34, 46, 235));
-    p.drawRoundedRect(plate, 10, 10);
-    QFont f = font();
-    f.setPixelSize(18);
-    f.setBold(true);
-    p.setFont(f);
-    p.setPen(Qt::white);
-    p.drawText(plate.adjusted(0, 7, 0, -28), Qt::AlignCenter, "AnimationStationPlus");
-    f.setPixelSize(12);
-    f.setBold(false);
-    p.setFont(f);
-    p.setPen(QColor(0xb8, 0xd4, 0xe2));
-    p.drawText(plate.adjusted(0, 32, 0, -7), Qt::AlignCenter, m_what);
 }

@@ -1,4 +1,4 @@
-**The Character Creator, with bones.** And lessons for everything the program can do.
+**The Character Creator, with bones.**
 
 **A character as a tree**
 - Character > Character Creator (Ctrl+K) shows a character as a tree: its name is the base, and upper arm, forearm and hand are branches below it.
@@ -14,7 +14,7 @@
 - Save a character as a file and use it in other projects.
 
 **Lessons**
-- Help > Lessons, or F1: short lessons that show you step by step where to click, with practice files. Two of them are about the Character Creator.
+- Two new ones about the Character Creator, with practice files: Help > Lessons, or F1.
 
 Your projects from earlier versions open as before. Once saved here, they need this version or a newer one.
 

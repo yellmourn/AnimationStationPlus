@@ -9,7 +9,7 @@
 
 class QThread;
 
-// The loading animation: the icon floating on the desktop, with the program's name and what is being loaded.
+// The loading animation: the icon floating on the desktop, and nothing else.
 // Plays to its end once; starts over when loading takes longer. After ready() a click or a key skips the rest.
 class Splash : public QWidget
 {
@@ -17,7 +17,6 @@ class Splash : public QWidget
 public:
     Splash();
     ~Splash() override;
-    void say(const QString& what);
     void ready();
 
 signals:
@@ -39,5 +38,4 @@ private:
     QElapsedTimer m_clock;
     int m_at = 0;
     bool m_ready = false, m_ended = false;
-    QString m_what;
 };

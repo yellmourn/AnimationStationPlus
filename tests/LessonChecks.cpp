@@ -144,6 +144,7 @@ void lessons(const QString& shots)
     QSet<QString> ids;
     QTemporaryDir dir;
     const QStringList only = qEnvironmentVariable("ASP_LESSON").split(',', Qt::SkipEmptyParts); // one alone: ASP_ONLY=lessons ASP_LESSON=walk
+    QSettings().remove("brush/color"); // (not one that a lesson picks)
     MainWindow w(dir.path() + "/recovery");
     w.setWindowState(Qt::WindowNoState);
     w.resize(qEnvironmentVariableIsSet("ASP_SMALL") ? QSize(1366, 690) : QSize(1600, 980));
