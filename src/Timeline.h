@@ -22,6 +22,7 @@ public:
     void setFrameWidth(int px);
     int frameWidth() const { return m_fw; }
     void renamePart(int part);
+    void fold(const QString& base, bool on);
     QSize sizeHint() const override { return {900, 300}; }
     QSize minimumSizeHint() const override { return {500, 110}; }
     // For the checks: where things are.
@@ -85,6 +86,7 @@ private:
     QLineEdit* m_edit = nullptr;
     QList<Row> m_rows;
     QSet<QString> m_open;
+    QSet<QString> m_folded; // characters of which only the base and what is selected show
     int m_fw = 22, m_before = 4, m_after = 2;
     bool m_onion = true;
     Drag m_drag = None;

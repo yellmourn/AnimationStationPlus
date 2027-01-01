@@ -2,6 +2,7 @@
 
 #include "Canvas.h"
 
+#include "Rig.h"
 #include "Theme.h"
 
 #include <QMouseEvent>
@@ -85,7 +86,9 @@ bool Canvas::prepare(Project* next, int* part)
     }
     Part& p = s.parts[i];
     QString why;
-    if (p.locked)
+    if (p.kind != Part::Picture)
+        why = p.kind == Part::Bone ? "is a bone. Choose the picture you want to draw on in the timeline first." : "is a whole character. Choose the picture you want to draw on in the timeline first.";
+    else if (p.locked)
         why = "is locked. Click its lock in the timeline first.";
     else if (p.hidden)
         why = "is hidden. Click its eye in the timeline first.";
@@ -301,6 +304,14 @@ void Canvas::mouseDoubleClickEvent(QMouseEvent* e)
 {
     if (m_tool == Cut && m_corners)
         return finishCut();
+    if (m_tool == Pose && !settings.rest && e->button() == Qt::LeftButton) { // all of a character
+        const Scene& s = m_doc->scene();
+        int i = boneNear(e->position());
+        if (i < 0)
+            i = partAt(s, m_doc->frame(), view().inverted().map(e->position()), m_doc->solo);
+        if (const int base = i < 0 ? -1 : Rig::baseOf(s, i); base >= 0)
+            return m_doc->select(s.parts[base].id);
+    }
     mousePressEvent(e);
 }
 
@@ -322,6 +333,8 @@ void Canvas::finishCut()
     if (i < 0)
         return emit say("Click the part you want to cut first.");
     const Part from = s.parts[i];
+    if (from.kind != Part::Picture)
+        return emit say("Click the picture you want to cut in the list first.");
     if (from.locked || from.hidden || !from.visible(f))
         return emit say("\"" + from.name + "\" is locked or hidden.");
     bool ok = false;
@@ -338,13 +351,18 @@ void Canvas::finishCut()
     piece.color = partColor(int(s.parts.size()));
     piece.drawings = {r.piece};
     piece.bend = {};
+    piece.role.clear();
+    piece.mouth.clear();
+    piece.wardrobe.clear();
+    piece.rested = false;
+    piece.fixed = from.fixed;
     piece.pivotSet = true;
     for (Asp::Pose& q : piece.poses) {
         q.drawing = 0;
         q.bend.clear();
         q.pin = Asp::Pose::Free;
     }
-    if (settings.cutAttach) {
+    if (settings.cutAttach && !settings.rest && !from.fixed) {
         // It lies in the space of the picture it came from, so it is where it was, and goes along from now on.
         Asp::Pose q;
         q.pos = r.joint;

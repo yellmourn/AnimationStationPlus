@@ -68,7 +68,7 @@ void Canvas::drawCamera(QPainter& p)
 void Canvas::drawChosen(QPainter& p)
 {
     const int i = m_doc->selected();
-    if (i < 0 || m_playing || editable() || m_tool != Pose)
+    if (i < 0 || m_playing || m_tool != Pose || (editable() && !Background::is(m_doc->scene().parts[i])))
         return;
     const Scene& s = m_doc->scene();
     if (!s.parts[i].visible(m_doc->frame()))

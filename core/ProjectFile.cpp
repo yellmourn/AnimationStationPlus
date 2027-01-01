@@ -126,8 +126,7 @@ void writeExtras(const Scene& s, QJsonObject* root)
     for (auto [name, list] : {std::pair{"sounds", &sounds}, {"controls", &controls}, {"helpers", &helpers}})
         if (!list->isEmpty())
             (*root)[name] = *list;
-    if (const SceneStyle& y = s.style; !(y == SceneStyle())) // (also without a style: single parts can have one)
-        {
+    if (const SceneStyle& y = s.style; !(y == SceneStyle())) { // (also without a style: single parts can have one)
         QJsonObject o{{"id", y.id}, {"time", y.time}, {"shadow", y.shadow}, {"line", y.line}, {"color", y.color}, {"glow", y.glow}, {"texture", y.texture}, {"ground", y.ground}};
         if (y.ownLight)
             o["light"] = y.angle;

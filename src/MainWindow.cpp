@@ -2,11 +2,15 @@
 
 #include "Character.h"
 #include "CharacterPanel.h"
+#include "CharacterCreator.h"
 #include "Dialogs.h"
+#include "Import.h"
 #include "Lips.h"
 #include "Panels.h"
 #include "ProjectFile.h"
 #include "ScenePanel.h"
+#include "Rig.h"
+#include "SafeFile.h"
 #include "SoundPanel.h"
 #include "Style.h"
 #include "StylePanel.h"
@@ -400,6 +404,8 @@ void MainWindow::makeActions()
             Part copy = s.parts[k];
             copy.id = ids.value(copy.id);
             copy.parent = ids.value(copy.parent, copy.parent);
+            for (QString& b : copy.bend.drivers)
+                b = ids.value(b, b);
             copy.name += " copy";
             copies.append(copy);
         }
@@ -419,8 +425,16 @@ void MainWindow::makeActions()
         const int i = m_doc->selected();
         if (i < 0 || m_doc->part()->locked)
             return;
-        editScene("Delete Part", [i](Project& p) {
-            p.scenes[0].removePart(i);
+        const bool all = m_doc->part()->kind == Part::Base; // (without its base a character would fall apart)
+        editScene(all ? "Delete Character" : "Delete Part", [&](Project& p) {
+            Scene& s = p.scenes[0];
+            QStringList ids;
+            for (int k : s.family(i))
+                ids.prepend(s.parts[k].id);
+            if (!all)
+                ids = {s.parts[i].id};
+            for (const QString& id : std::as_const(ids))
+                s.removePart(s.indexOf(id));
             return true;
         });
         const auto& parts = m_doc->scene().parts;
@@ -459,6 +473,15 @@ void MainWindow::makeActions()
         // An attached part goes back to its joint, a drawing back to its own size.
         const QPointF home = part && !part->parent.isEmpty() ? part->anchor : QPointF(s.width() / 2.0, s.height() / 2.0);
         const Asp::Pose first = part ? part->poses.first() : Asp::Pose();
+        if (part && part->rested) // how it was set up in the character creator
+            return editPose("Reset Pose", {}, [rest = part->rest](Asp::Pose& p) {
+                const Asp::Pose was = p;
+                p = rest;
+                p.frame = was.frame;
+                p.move = was.move;
+                p.pin = was.pin;
+                p.drawing = was.drawing;
+            });
         const bool own = part && (!part->parent.isEmpty() || !part->pivotSet || part->drawings.size() > 1 || part->name.startsWith("Drawing "));
         editPose("Reset Pose", {}, [&](Asp::Pose& p) {
             p.pos = home;
@@ -745,6 +768,115 @@ void MainWindow::makeCharacterActions()
     connect(family, &QAction::toggled, this, [](bool on) { QSettings().setValue("view/family", on); });
 }
 
+QString MainWindow::selectedCharacter() const
+{
+    const Scene& s = m_doc->scene();
+    const int i = m_doc->selected(), r = i < 0 ? -1 : Character::rootOf(s, i);
+    if (r < 0 || s.parts[r].role == "background" || (s.parts[r].kind != Part::Base && s.family(r).size() < 2))
+        return {};
+    return s.parts[r].id;
+}
+
+QString MainWindow::startCharacter(Project* work, const QString& name, const QStringList& pictures) const
+{
+    Scene& s = work->scenes[0];
+    const int f = m_doc->frame(), root = pictures.isEmpty() ? s.indexOf(selectedCharacter()) : -1;
+    if (root >= 0 && s.parts[root].kind == Part::Base)
+        return s.parts[root].id;
+    const Stand st = s.stand(f, true, true, false);
+    QRectF all;
+    if (root >= 0)
+        all = Rig::seen(s, st, s.family(root));
+    for (const QString& id : pictures)
+        if (const int i = s.indexOf(id); i >= 0)
+            all |= Rig::seen(s, st, {i});
+    // In the middle of the body, not of the hair that hangs to one side
+    const double middle = root >= 0 ? st.to[root].map(s.parts[root].pivot).x() : all.center().x();
+    const QPointF feet = all.isEmpty() ? QPointF(work->size.width() / 2.0, work->size.height() * 0.95) : QPointF(middle, all.bottom());
+    int first = root;
+    for (const QString& id : pictures) // where the front one of them is in the list
+        if (const int i = s.indexOf(id); i >= 0 && (first < 0 || i < first))
+            first = i;
+    int b = Rig::addBase(&s, root, name, feet, f);
+    if (root < 0 && first > b)
+        s.parts.move(b, first), b = first;
+    const QString id = s.parts[b].id;
+    for (const QString& p : pictures)
+        if (const int i = s.indexOf(p); i >= 0)
+            s.attach(i, s.indexOf(id), f, false);
+    return id;
+}
+
+void MainWindow::finishCharacter(Project work, const Scene& before, const Scene& after, const QString& base)
+{
+    Rig::putBack(&work.scenes[0], before, after);
+    m_doc->apply(work, "Character Creator");
+    m_doc->select(base);
+}
+
+void MainWindow::openCreator()
+{
+    m_actions.value("play")->setChecked(false);
+    Project work = m_doc->project();
+    const Scene& s = m_doc->scene();
+    const int root = s.indexOf(selectedCharacter());
+    QString name = root >= 0 ? s.parts[root].name : QString();
+    QStringList pictures;
+    if (root < 0) {
+        NewCharacterDialog d(s, m_doc->selected(), m_doc->frame(), this);
+        if (d.exec() != QDialog::Accepted)
+            return;
+        name = d.name();
+        pictures = d.pictures();
+    } else if (s.parts[root].kind != Part::Base && s.parts[root].role == "body") {
+        name = "Character";
+    }
+    const QString base = startCharacter(&work, name, pictures);
+    const int b = work.scenes[0].indexOf(base);
+    const Scene before = Rig::takeOut(work.scenes[0], b, m_doc->frame());
+    CharacterCreator d(work, before, this);
+    if (d.exec() != QDialog::Accepted || (!d.changed() && root >= 0 && s.parts[root].kind == Part::Base))
+        return;
+    finishCharacter(work, before, d.result(), base);
+    say("Done. Drag its bones to move it. The ring at its feet, or a double-click, takes the whole character.");
+}
+
+bool MainWindow::saveCharacter(const QString& file)
+{
+    Project work = m_doc->project(); // (a base comes along, also when it has none here)
+    const int root = m_doc->scene().indexOf(selectedCharacter());
+    if (root < 0)
+        return false;
+    const QString name = m_doc->scene().parts[root].role == "body" ? QFileInfo(file).completeBaseName() : m_doc->scene().parts[root].name;
+    const int b = work.scenes[0].indexOf(startCharacter(&work, name, {}));
+    QString why;
+    if (!SafeFile::write(file, Rig::toFile(work.scenes[0], b, m_doc->frame()), &why)) {
+        QMessageBox::warning(this, "Save Character", "It could not be saved.\n\n" + why);
+        return false;
+    }
+    say("Saved. Add it to any project with Character > Add Character from a File.");
+    return true;
+}
+
+bool MainWindow::addCharacter(const QString& file)
+{
+    QFile f(file);
+    QString why = f.open(QIODevice::ReadOnly) ? QString() : f.errorString(), id;
+    if (why.isEmpty()) {
+        Project next = m_doc->project();
+        if (const int i = Rig::fromFile(&next.scenes[0], f.readAll(), next.size, &why); i >= 0) {
+            next.scenes[0].toView(&next.scenes[0].parts[i], m_doc->frame());
+            id = next.scenes[0].parts[i].id;
+            m_doc->apply(next, "Add Character");
+            m_doc->select(id);
+            say("\"" + next.scenes[0].parts[i].name + "\" is in the picture.");
+            return true;
+        }
+    }
+    QMessageBox::warning(this, "Add Character", "\"" + QFileInfo(file).fileName() + "\" could not be opened.\n\n" + why);
+    return false;
+}
+
 void MainWindow::raise(const char* id)
 {
     for (QDockWidget* d : m_docks)
@@ -761,20 +893,22 @@ int MainWindow::newMouth(Scene* s) const
     if (head >= 0)
         if (const int h = Character::find(*s, Character::rootOf(*s, head), "head"); h >= 0)
             head = h;
+    const int look = head >= 0 ? Character::pictureOf(*s, head) : -1; // the picture of the head, which may lie on a bone
+    const QString on = head >= 0 ? s->parts[head].id : QString();
     const QSize size = m_doc->project().size;
     Asp::Pose& q = m.poses[0];
     q.pos = {size.width() / 2.0, size.height() / 2.0};
     q.sx = q.sy = size.height() / 900.0;
-    if (head >= 0 && s->parts[head].drawing(f)) { // in the lower half of the face, as wide as a mouth is
-        const QRectF box = s->parts[head].drawing(f)->rect();
-        const QTransform to = s->stand(f, true, true, false).to[head];
+    if (look >= 0 && s->parts[look].drawing(f) && !s->parts[look].drawing(f)->empty()) { // in the lower half of the face, as wide as a mouth is
+        const QRectF box = s->parts[look].drawing(f)->rect();
+        const QTransform to = s->stand(f, true, true, false).to[look];
         q.pos = to.map(QPointF(box.center().x(), box.top() + box.height() * 0.74));
         q.sx = q.sy = QLineF(to.map(box.topLeft()), to.map(box.topRight())).length() * 0.3 / 100;
     }
-    s->parts.insert(std::max(0, head), m);
-    const int at = std::max(0, head);
+    const int at = std::max(0, look);
+    s->parts.insert(at, m);
     if (head >= 0)
-        s->attach(at, at + 1, f, true);
+        s->attach(at, s->indexOf(on), f, true);
     return at;
 }
 
@@ -850,6 +984,38 @@ void MainWindow::makeSoundActions()
         say("A mouth with nine shapes. Put it where it belongs, or draw your own over it.");
     });
     // Characters
+    add("creator", "Character &Creator…", "tree", {QKeySequence("Ctrl+K")}, [this] { openCreator(); });
+    m_actions.value("creator")->setToolTip("Put a character together from pictures and bones, or change the one that is selected");
+    add("character-save", "Save Character to a &File…", {}, {}, [this] {
+        const int i = m_doc->scene().indexOf(selectedCharacter());
+        if (i < 0)
+            return say("Click a character first.");
+        QSettings s;
+        QString f = QFileDialog::getSaveFileName(this, "Save Character", settingsDir(s, "paths/characters", QStandardPaths::DocumentsLocation) + "/" + m_doc->scene().parts[i].name + ".aspchar", "Characters (*.aspchar)");
+        if (f.isEmpty())
+            return;
+        if (QFileInfo(f).suffix().isEmpty())
+            f += ".aspchar";
+        s.setValue("paths/characters", QFileInfo(f).absolutePath());
+        saveCharacter(f);
+    });
+    add("character-open", "A&dd Character from a File…", "file-in", {}, [this] {
+        QSettings s;
+        const QString f = QFileDialog::getOpenFileName(this, "Add Character", settingsDir(s, "paths/characters", QStandardPaths::DocumentsLocation), "Characters (*.aspchar)");
+        if (f.isEmpty())
+            return;
+        s.setValue("paths/characters", QFileInfo(f).absolutePath());
+        addCharacter(f);
+    });
+    auto* bones = add("bones", "Show &Bones", "bone", {QKeySequence("Alt+B")}, {});
+    bones->setCheckable(true);
+    bones->setChecked(QSettings().value("view/bones", true).toBool());
+    m_canvas->settings.bones = bones->isChecked();
+    connect(bones, &QAction::toggled, this, [this](bool on) {
+        QSettings().setValue("view/bones", on);
+        m_canvas->settings.bones = on;
+        m_canvas->refresh();
+    });
     add("character-new", "&Practice Character", "person", {}, [this] {
         QString id;
         editScene("Practice Character", [&](Project& p) {
@@ -1101,7 +1267,7 @@ void MainWindow::makeMenus()
     });
     fill(file, {"-", "save", "save-as", "-", "import", "sound-import", "export", "-", "exit"});
     fill(menuBar()->addMenu("&Edit"), {"undo", "redo", "-", "copy", "paste", "-", "choose-all", "choose-none", "-", "duplicate", "delete"});
-    fill(menuBar()->addMenu("&View"), {"zoom-in", "zoom-out", "zoom-fit", "zoom-100", "-", "onion", "style-show", "-", "theme", "intro"});
+    fill(menuBar()->addMenu("&View"), {"zoom-in", "zoom-out", "zoom-fit", "zoom-100", "-", "onion", "bones", "style-show", "-", "theme", "intro"});
     fill(menuBar()->addMenu("&Play"), {"play", "loop", "sound-scrub", "-", "first", "prev", "next", "last", "-", "loop-start", "loop-stop", "loop-all"});
     m_attach = new QMenu("&Attach To", this);
     connect(m_attach, &QMenu::aboutToShow, this, [this] {
@@ -1131,7 +1297,7 @@ void MainWindow::makeMenus()
     fill(menuBar()->addMenu("&Drawing"), {"drawing-new", "drawing-copy", "import-drawings", "-", "drawing-prev", "drawing-next", "-", "drawing-rename", "drawing-delete", "-", "brush-smaller", "brush-larger"});
     QMenu* animation = menuBar()->addMenu("A&nimation");
     fill(animation, {"pose-add", "pose-remove", "pose-reset", "family", "-", "pose-prev", "pose-next", "-", "to-frames", "repeat", "frame-insert", "frame-remove", "-", "length", "speed", "size", "background"});
-    fill(menuBar()->addMenu("&Character"), {"character-new", "mouth-new", "roles", "-", "walk", "blink", "breathe", "swing", "-", "movements", "movement-save"});
+    fill(menuBar()->addMenu("&Character"), {"creator", "-", "character-new", "character-open", "character-save", "-", "mouth-new", "roles", "-", "walk", "blink", "breathe", "swing", "-", "movements", "movement-save"});
     fill(menuBar()->addMenu("&Sound"), {"sound-import", "sound-record", "-", "lips", "-", "sound-split", "sound-delete", "sound-length"});
     QMenu* windows = menuBar()->addMenu("&Windows");
     for (QDockWidget* d : m_docks)
@@ -1142,7 +1308,7 @@ void MainWindow::makeMenus()
     m_poseMenu = new QMenu(this);
     fill(m_poseMenu, {"pose-add", "pose-remove", "copy", "paste", "-", "repeat", "to-frames", "frame-insert", "frame-remove", "-", "drawing-new", "drawing-copy", "-"});
     m_poseMenu->addMenu(m_attach);
-    fill(m_poseMenu, {"detach", "pin", "rename", "duplicate", "delete", "-", "loop-start", "loop-stop", "loop-all"});
+    fill(m_poseMenu, {"detach", "pin", "creator", "rename", "duplicate", "delete", "-", "loop-start", "loop-stop", "loop-all"});
 }
 
 void MainWindow::makeToolBar()
@@ -1955,8 +2121,10 @@ void MainWindow::refreshState()
     const bool free = part && !part->locked;
     for (const char* id : {"rename", "duplicate", "forward", "backward", "pose-prev", "pose-next", "copy"})
         m_actions.value(id)->setEnabled(part);
+    const bool backdrop = part && part->kind == Part::Base && part->role == "background";
     for (const char* id : {"roles", "movements", "movement-save", "walk", "blink", "breathe", "swing"})
-        m_actions.value(id)->setEnabled(part);
+        m_actions.value(id)->setEnabled(part && !backdrop);
+    m_actions.value("character-save")->setEnabled(!selectedCharacter().isEmpty());
     const bool clip = m_doc->sound();
     for (const char* id : {"sound-split", "sound-delete", "sound-length"})
         m_actions.value(id)->setEnabled(clip);
@@ -2019,6 +2187,11 @@ void MainWindow::refreshFrame()
         hint = "This is locked. Click its lock in the Scene panel to change it.";
     else if (part && part->hidden)
         hint = "This part is hidden. Click its eye in the timeline to show it.";
+    else if (part && m_canvas->tool() == Canvas::Pose && part->kind == Part::Base)
+        hint = "Drag to move all of it. A click takes one part.";
+    else if (part && m_canvas->tool() == Canvas::Pose && part->kind == Part::Bone && part->pose(m_doc->frame()).pin == Asp::Pose::Free)
+        hint = Bending::isHand(m_doc->scene(), m_doc->selected()) ? "Drag it and the limb follows. Its white dot turns it."
+                                                                  : "Drag to turn it. The white dot pulls the limb.";
     else if (part && m_canvas->tool() == Canvas::Pose)
         hint = part->pose(m_doc->frame()).pin != Asp::Pose::Free ? "Pinned: it stays here while the body moves. Drag it to a new spot, or press K to take the pin out."
             : !part->parent.isEmpty() && m_canvas->settings.joint ? "Drag to turn it around its joint. Corners resize."
@@ -2041,14 +2214,25 @@ void MainWindow::refreshPose()
         return; // (many times a second for nothing)
     const Part* p = m_doc->part();
     const Drawing* d = p ? p->drawing(m_doc->frame()) : nullptr;
+    const int self = m_doc->selected();
+    const Scene& sc = m_doc->scene();
     m_filling = true;
     m_poseTitle->setText(p ? QString("<b>%1</b>&nbsp;&nbsp;frame %2").arg(p->name.toHtmlEscaped()).arg(m_doc->frame()) : QString("Click a part to pose it"));
     for (QWidget* s : std::initializer_list<QWidget*>{m_x, m_y, m_w, m_hgt, m_angle, m_px, m_py, m_slant, m_opacity, m_order, m_parent, m_way, m_pinned})
         s->setEnabled(p && d && !p->locked);
+    if (p && p->kind != Part::Picture) { // a bone only turns; a base has no picture to measure its turning point in
+        for (QWidget* s : std::initializer_list<QWidget*>{m_px, m_py, m_opacity, m_order, m_parent})
+            s->setEnabled(false);
+        const int up = sc.parentOf(self);
+        if (p->kind == Part::Bone)
+            for (QWidget* s : std::initializer_list<QWidget*>{m_w, m_hgt, m_slant})
+                s->setEnabled(false);
+        if (p->kind == Part::Bone && up >= 0 && sc.parts[up].kind == Part::Bone)
+            for (QWidget* s : std::initializer_list<QWidget*>{m_x, m_y})
+                s->setEnabled(false);
+    }
     m_parent->clear();
     m_parent->addItem("nothing");
-    const int self = m_doc->selected();
-    const Scene& sc = m_doc->scene();
     for (int i = 0; self >= 0 && i < sc.parts.size(); ++i)
         if (sc.canAttach(self, i))
             m_parent->addItem(sc.parts[i].name, sc.parts[i].id);
@@ -2160,19 +2344,6 @@ void MainWindow::playTick()
     m_doc->setFrame(f);
 }
 
-static QImage readPicture(const QString& file, QString* problem)
-{
-    QImageReader r(file);
-    r.setAutoTransform(true); // photos know which way is up
-    r.setDecideFormatFromContent(true);
-    QImage img = r.read();
-    if (img.isNull())
-        *problem = QFileInfo(file).fileName() + ": " + r.errorString();
-    else if (img.colorSpace().isValid() && img.colorSpace() != QColorSpace(QColorSpace::SRgb))
-        img.convertToColorSpace(QColorSpace::SRgb);
-    return img;
-}
-
 int MainWindow::importLayers(const QString& file, bool ask)
 {
     QFile f(file);
@@ -2257,21 +2428,11 @@ int MainWindow::importPictures(const QStringList& all)
             problems << why;
             continue;
         }
-        const DrawingPtr d = Drawing::fromImage(QFileInfo(file).completeBaseName(), img);
-        if (!d) {
+        Part p = picturePart(QFileInfo(file).completeBaseName(), img, next);
+        if (p.drawings.isEmpty()) {
             problems << QFileInfo(file).fileName() + ": not enough memory";
             continue;
         }
-        Part p;
-        p.id = newId();
-        p.name = d->name;
-        p.color = partColor(int(s.parts.size()));
-        p.drawings = {d};
-        p.pivot = {d->image.width() / 2.0, d->image.height() / 2.0};
-        Asp::Pose q;
-        q.pos = {next.size.width() / 2.0, next.size.height() / 2.0};
-        q.sx = q.sy = std::min({1.0, double(next.size.width()) / d->image.width(), double(next.size.height()) / d->image.height()}); // too large ones are made to fit
-        p.poses = {q};
         s.toView(&p, m_doc->frame());
         s.parts.prepend(p);
         last = p.id;

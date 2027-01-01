@@ -66,6 +66,8 @@ void cartoon(const QString& dir, const QString& shots)
     auto shot = [&](QWidget* w, const QString& name) {
         wait(90);
         if (auto* board = named<QWidget>(w, "Turn board"); board && board->isVisible()) { // nothing is squeezed
+            for (int k = 0; k < 20 && board->parentWidget()->height() < board->parentWidget()->layout()->minimumSize().height(); ++k)
+                wait(50); // (on a busy machine the panel grows a moment later)
             CHECK(board->height() >= board->minimumHeight() && board->parentWidget()->height() >= board->parentWidget()->layout()->minimumSize().height());
             QWidget* all = w->findChild<CharacterPanel*>();
             if (board->parentWidget()->height() < board->parentWidget()->layout()->minimumSize().height())

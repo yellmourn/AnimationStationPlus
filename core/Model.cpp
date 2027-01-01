@@ -423,6 +423,8 @@ void Part::movePivot(const QPointF& to)
 {
     for (Pose& p : poses)
         p.pos = p.matrix(pivot).map(to);
+    if (rested)
+        rest.pos = rest.matrix(pivot).map(to);
     pivot = to;
 }
 
