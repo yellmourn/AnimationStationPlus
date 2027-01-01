@@ -11,7 +11,7 @@ permissions:
 
 env:
   QT_VERSION: '6.8.3'
-  RHUBARB_SHA256: 'unknown'
+  RHUBARB_SHA256: '62fa416a8d5e382a3828ee4bef358ce520d0b4cabdeaea75a7ac266d098d1fe3' # version 1.14.0
 
 jobs:
   build:
