@@ -25,6 +25,7 @@ const QList<Time>& times();
 double lightAngle(const SceneStyle& s);
 
 QString of(const Scene& s, int part);   // the style this part is drawn in; "" = as drawn
+double shadeOf(const Scene& s, int part); // more (1) or less (-1) of it in shadow, with what is set for the parts it hangs on
 bool used(const Scene& s);              // is anything in the scene drawn in a style?
 // What the program makes of a part whose shape is Part::ShapeAuto.
 Part::Shape shapeOf(const Scene& s, int part, const QSize& size);

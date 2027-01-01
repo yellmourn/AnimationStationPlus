@@ -20,8 +20,8 @@ class QPushButton;
 // In a text:  {menu:walk}  = Character > Walk by Itself     {keys:walk} = its shortcut     {tool:tool-bend} = Bend (D)
 //             *Keep*       = the name of something on the screen, in bold. The checks look whether it exists.
 // Spot:       canvas, tools, timeline, panel:<id>, part:<name> (in the picture), row:<name of a part or sound> (in the timeline),
-//             frame:<number> (its column), tool:<command>, menu:<command>, command:<command> (its button, or else its menu),
-//             control:<panel>/<words on it, or its accessible name>; panels: options, pose, timeline, drawings, color, character, sound,
+//             item:<name of a part, or Camera> (its row in the Scene panel), frame:<number> (its column), tool:<command>, menu:<command>, command:<command> (its button, or else its menu),
+//             control:<panel>/<words on it, or its accessible name>; panels: options, pose, timeline, scene, drawings, color, character, sound,
 //             and top = the bar with the buttons
 // Done:       change (any undo step), change:<name of the step>|<another>, undo, frame, frame:<number>, tool:<command>,
 //             select, select:<part>, clip (a sound is selected), range (frames are chosen), playing, stopped, zoom, view, color,

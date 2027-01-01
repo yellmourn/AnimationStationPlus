@@ -30,7 +30,7 @@ QLabel* muted(const QString& t = {})
     l->setWordWrap(true);
     return l;
 }
-// A list as high as what is in it: the panel scrolls, not the list
+// As high as there is room for, at least two rows and a bit, so the settings below are never far away
 class Grid : public QListWidget
 {
 public:
@@ -40,25 +40,29 @@ public:
         setMovement(Static);
         setResizeMode(Adjust);
         setUniformItemSizes(true);
-        setSpacing(3);
         setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        setVerticalScrollMode(ScrollPerPixel);
+        setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
+        setSpacing(0);
         setFrameShape(NoFrame);
     }
     int high() const
     {
-        const int across = std::max(1, (viewport()->width() - 3) / (gridSize().width()));
+        const int across = std::max(1, (viewport()->width() - 6) / gridSize().width());
         return (count() + across - 1) / across * gridSize().height() + 6;
     }
 
 protected:
-    void resizeEvent(QResizeEvent* e) override
+    void resizeEvent(QResizeEvent* e) override // two next to each other, or more when it is wide
     {
         QListWidget::resizeEvent(e);
-        if (minimumHeight() != high())
-            setFixedHeight(high());
+        const int room = viewport()->width() - 6, wide = std::min(kThumb + 12, room / std::max(2, room / (kThumb + 12)));
+        if (wide > 40 && wide != gridSize().width()) {
+            const int icon = wide - 8;
+            setIconSize({icon, icon * 9 / 16});
+            setGridSize({wide, icon * 9 / 16 + 26});
+        }
     }
-    void wheelEvent(QWheelEvent* e) override { e->ignore(); }
 };
 } // namespace
 
@@ -138,6 +142,7 @@ StylePanel::StylePanel(Document* doc, QWidget* parent) : QWidget(parent), m_doc(
     m_list = new Grid;
     m_list->setIconSize({kThumb, kThumb * 9 / 16});
     m_list->setGridSize({kThumb + 12, kThumb * 9 / 16 + 30});
+    m_list->setFixedHeight(m_list->gridSize().height() * 23 / 10);
     m_list->setAccessibleName("Styles");
     auto add = [this](const QString& id, const QString& name, const QString& tip) {
         auto* i = new QListWidgetItem(name, m_list);
@@ -290,6 +295,16 @@ void StylePanel::showEvent(QShowEvent* e)
         m_wait.start();
 }
 
+void StylePanel::fitList()
+{
+    auto* g = static_cast<Grid*>(m_list);
+    const int row = g->gridSize().height(), room = parentWidget() ? parentWidget()->height() : 0;
+    const int rest = layout()->totalHeightForWidth(std::max(width(), layout()->minimumSize().width())) - g->minimumHeight();
+    const int want = std::clamp(room - rest, std::min(row * 23 / 10, g->high()), g->high());
+    if (g->minimumHeight() != want)
+        g->setFixedHeight(want);
+}
+
 QSize StylePanel::minimumSizeHint() const
 {
     const QSize s = layout()->minimumSize();
@@ -301,6 +316,7 @@ bool StylePanel::event(QEvent* e)
     const bool done = QWidget::event(e);
     if (e->type() == QEvent::LayoutRequest || e->type() == QEvent::Resize) // (the scroll area doesn't notice by itself)
         QTimer::singleShot(0, this, [this] {
+            fitList();
             const int high = std::max(minimumSizeHint().height(), parentWidget() ? parentWidget()->height() : 0);
             if (height() != high)
                 resize(width(), high);
@@ -322,7 +338,7 @@ void StylePanel::paintNext() // one small picture at a time, so the window never
             p.style.clear();
     const QSize size = m_doc->project().size;
     const double ratio = devicePixelRatioF();
-    const QSize room = m_list->iconSize() * ratio;
+    const QSize room = QSize(kThumb, kThumb * 9 / 16) * ratio;
     const QImage small = renderFrame(s, m_doc->frame(), size, size.scaled(room, Qt::KeepAspectRatio).expandedTo({1, 1}), true);
     QPixmap pix(room);
     pix.fill(Theme::c().field);
@@ -380,7 +396,7 @@ void StylePanel::refresh()
     const Scene& s = m_doc->scene();
     const SceneStyle& y = s.style;
     for (int i = 0; i < m_list->count(); ++i)
-        if (m_list->item(i)->data(Qt::UserRole).toString() == y.id)
+        if (m_list->item(i)->data(Qt::UserRole).toString() == y.id && m_list->currentRow() != i)
             m_list->setCurrentRow(i);
     const Styles::Kind* k = Styles::find(y.id);
     m_note->setText(k ? k->note : "Choose how the whole scene is drawn. Your drawings stay as they are, so you can change your mind at any time.");
@@ -414,7 +430,6 @@ void StylePanel::refresh()
         m_shape->setEnabled(p.kind == Part::Picture);
         if (!m_shade->isSliderDown())
             m_shade->setValue(int(std::lround(p.shade * 100)));
-        m_shade->setEnabled(p.kind == Part::Picture);
         m_partNote->setText(Styles::of(s, i).isEmpty() ? "It stays as you drew it, so it stands out."
                             : p.kind != Part::Picture ? "Counts for everything below it."
                                                       : "");

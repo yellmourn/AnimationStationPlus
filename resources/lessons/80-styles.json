@@ -1,0 +1,33 @@
+{
+ "group": "Styles",
+ "lessons": [
+  {"id": "style", "title": "Give the whole scene a style", "minutes": 4, "scene": "park",
+   "about": "Turn a plain drawing into anime, a storybook or a 1930s cartoon. Shadows, colors and light come by themselves.",
+   "steps": [
+    ["This park is drawn with plain colors only: no shadows, no light. The *Style* panel shows it in every style there is.", "panel:style", ""],
+    ["Click *Cel shading*. Every figure gets a shadow with a hard edge, as in a cartoon film.", "control:style/Styles", "change:Scene Style"],
+    ["Try *Anime series*, and then a few others. Your drawings stay as they are, so nothing gets lost.", "control:style/Styles", "change:Scene Style"],
+    ["Choose *Sunset* under *Time*. Light, sky and colors change together.", "control:style/Time of day", "change:Time of Day"],
+    ["Drag the small sun around the circle. The shadows go to the other side.", "control:style/Where the light comes from", "change:Move Light"],
+    ["Make the shadows weaker or stronger here. The middle is how the style is meant.", "control:style/Shadows", "change:Change Style"],
+    ["Play it. While it plays, the style is drawn a little less fine to keep up. What you save is always fine.", "command:play", "playing"],
+    ["Stop it.", "command:play", "stopped"],
+    ["Want to see your own colors for a moment? Press {keys:style-show}. It is in {menu:style-show}.", "menu:style-show", "command:style-show"],
+    ["Press {keys:style-show} again to bring the style back. GIFs and videos have it in any case.", "menu:style-show", "command:style-show"],
+    ["While you draw or fill, the picture shows your own colors by itself, so you always see what you paint with.", "", ""]
+   ]},
+  {"id": "stand-out", "title": "Let something stand out", "minutes": 4, "scene": "park-night",
+   "about": "Choose what the style does and doesn't apply to. One bright thing in a dark scene catches every eye.",
+   "steps": [
+    ["It is night in the park. In the *Scene* panel, every row has a small palette now: it is drawn in the style of the scene.", "panel:scene", ""],
+    ["Click the palette in the row of *Balloon*. The balloon goes back to the colors it was drawn with, and it glows out of the dark.", "item:Balloon", "change:Leave Out of the Style"],
+    ["Click the same spot again to put it back in the style.", "item:Balloon", "change:Draw in the Style"],
+    ["Now another way. Click *Girl* in the list.", "item:Girl", "select:Girl"],
+    ["At the bottom of the *Style* panel is what counts only for her. Choose *Pencil drawing* under *Style*.", "control:style/Style of this part", "change:Style of Part"],
+    ["Everything that hangs on her goes along: her head, arms and legs. Her palette is in color now, because she has a style of her own.", "item:Girl", ""],
+    ["Choose *Like the scene* to take that back.", "control:style/Style of this part", "change:Style of Part"],
+    ["*Shadow* makes more or less of a part lie in shadow. Move it to the right.", "control:style/Shadow on this part", "change:Shadow on Part"],
+    ["Is something flat, such as a wall or a sign, but the light makes it look like a ball? Choose *Flat* under *Shape* for it.", "control:style/Shape of this part", ""]
+   ]}
+ ]
+}

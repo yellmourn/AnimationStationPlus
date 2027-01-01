@@ -922,6 +922,13 @@ QString of(const Scene& s, int part)
     }
     return find(s.style.id) ? s.style.id : QString();
 }
+double shadeOf(const Scene& s, int part)
+{
+    double sum = s.parts[part].shade;
+    for (int i = s.parentOf(part), k = 0; i >= 0 && k <= s.parts.size(); i = s.parentOf(i), ++k)
+        sum += s.parts[i].shade; // what is set for a part counts for all that hangs on it, like its style
+    return std::clamp(sum, -1.0, 1.0);
+}
 bool used(const Scene& s)
 {
     return find(s.style.id) || std::any_of(s.parts.begin(), s.parts.end(), [](const Part& p) { return !p.style.isEmpty() && p.style != "none" && find(p.style); });
@@ -1171,7 +1178,7 @@ void draw(QPainter& p, const Scene& s, int frame, const QSize& size, const Rende
         for (int i : std::as_const(g.parts)) {
             const Part& q = s.parts[i];
             const Item& it = items[i];
-            d << i << drawn(i)->id << now.to[i] << QString(it.look->id) << int(it.shape) << it.figure << it.back << it.far << it.volume << q.role << q.shade << int(q.repeat);
+            d << i << drawn(i)->id << now.to[i] << QString(it.look->id) << int(it.shape) << it.figure << it.back << it.far << it.volume << q.role << shadeOf(s, i) << int(q.repeat);
             if (q.bend.any()) {
                 d << now.pose[i].bend << q.bend.points << q.bend.stiff << int(q.bend.kind) << q.bend.parents;
                 for (const Envelope& e : q.bend.around)
@@ -1195,7 +1202,7 @@ void draw(QPainter& p, const Scene& s, int frame, const QSize& size, const Rende
             for (int i : std::as_const(g.parts)) {
                 auto j = std::make_shared<Job>();
                 j->it = items[i];
-                j->it.extra = float(s.parts[i].shade);
+                j->it.extra = float(shadeOf(s, i));
                 if (j->it.shape == Part::ShapeSky)
                     j->it.hair = s.parts[i].name.contains("cloud", Qt::CaseInsensitive) || now.to[i].mapRect(QRectF(drawn(i)->rect())).width() < size.width() * .7;
                 jobs.append(j);

@@ -120,17 +120,4 @@ void MainWindow::makeStyleActions()
         if (const Part* p = m_doc->part())
             m_scene->toggleLook(p->id);
     });
-    add("style-park", "P&ractice Scene for Styles", "landscape", {}, [this] {
-        if (!maybeSave())
-            return;
-        Project p = Project::blank({1920, 1080}, {24, 1}, 96);
-        p.name = "Park";
-        p.scenes[0].parts.clear();
-        Starter::addPark(&p);
-        m_recovery->clear();
-        m_doc->reset(p, {}, true);
-        m_canvas->fit();
-        raise("style");
-        say("Choose a style on the right. The balloon, the children and the park can each have their own.");
-    });
 }

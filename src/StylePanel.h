@@ -35,6 +35,7 @@ protected:
 private:
     friend class LightDial;
     void refresh();
+    void fitList();
     void paintNext();
     void edit(const QString& name, const QString& key, const std::function<void(Asp::SceneStyle&)>& change);
     void editPart(const QString& name, const QString& key, const std::function<void(Asp::Part&)>& change);

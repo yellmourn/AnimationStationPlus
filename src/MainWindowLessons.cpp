@@ -5,6 +5,7 @@
 #include "LessonCoach.h"
 #include "LessonsDialog.h"
 #include "ProjectFile.h"
+#include "ScenePanel.h"
 #include "Timeline.h"
 
 #include <QAbstractButton>
@@ -125,7 +126,7 @@ QRect MainWindow::spotRect(const QString& spot) const
     if (kind == "timeline" || (kind == "panel" && what == "timeline"))
         return onScreen(m_timeline);
     if (kind == "panel")
-        return panel(what) ? onScreen(panel(what)->widget()) : QRect();
+        return panel(what) && !onScreen(panel(what)).isEmpty() ? QRect(panel(what)->widget()->mapToGlobal(QPoint()), panel(what)->widget()->size()) : QRect(); // (a scroll area never shows itself)
     if (kind == "menu")
         return menu();
     if (kind == "tool" || kind == "command") {
@@ -144,6 +145,13 @@ QRect MainWindow::spotRect(const QString& spot) const
         const QRectF r = (stand.to[i] * m_canvas->view()).mapRect(QRectF(s.parts[i].drawing(m_doc->frame())->rect()));
         const QRect seen = r.toAlignedRect() & m_canvas->rect();
         return seen.isEmpty() ? QRect() : QRect(m_canvas->mapToGlobal(seen.topLeft()), seen.size());
+    }
+    if (kind == "item") { // closed branches: the whole list
+        const QString id = what == "Camera" ? QString(Document::kCamera) : part() >= 0 ? s.parts[part()].id : QString();
+        const QRect list = onScreen(m_scene->list());
+        const QPoint at = m_scene->point(id);
+        const QRect r = QRect(m_scene->list()->mapToGlobal(QPoint(0, at.y() - 12)), QSize(list.width(), 24)) & list;
+        return at.isNull() || r.isEmpty() ? list : r;
     }
     if (kind == "row" || kind == "frame") {
         QPoint at;
@@ -195,6 +203,8 @@ LessonCoach::Host MainWindow::lessonHost()
         if (kind == "panel" || kind == "control") {
             d = panel(what.section('/', 0, 0));
             to = kind == "control" ? controlIn(d, what.section('/', 1)) : nullptr;
+        } else if (kind == "item") {
+            d = panel("scene");
         } else if (kind == "timeline" || kind == "row" || kind == "frame") {
             d = panel("timeline");
         } else if (kind == "command") {

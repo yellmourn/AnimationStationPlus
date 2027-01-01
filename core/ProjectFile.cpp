@@ -230,6 +230,7 @@ void readExtras(const QJsonObject& root, Scene* s, const QString& folder, QStrin
         h.mirror = o["mirror"].toBool();
         s->helpers.append(h);
     }
+    s->style = {};
     if (const QJsonObject o = root["style"].toObject(); !o.isEmpty()) {
         SceneStyle& y = s->style;
         y.id = o["id"].toString();

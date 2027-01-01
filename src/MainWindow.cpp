@@ -565,7 +565,7 @@ void MainWindow::makeActions()
         const auto which = t.tool;
         auto* a = add(t.id, t.name, t.icon, {QKeySequence(t.key)}, [this, which] {
             m_canvas->setTool(which);
-            m_options->setCurrentIndex(which);
+            m_options->setCurrentIndex(which == Canvas::Camera ? m_options->count() - 1 : which); // (the bone tools between them are in the Character Creator only)
             if (which != Canvas::Pose && which != Canvas::Pivot && which != Canvas::Hand && which != Canvas::Zoom && which != Canvas::Reach)
                 raise("options"); // it has settings that are needed
         });
@@ -1291,7 +1291,7 @@ void MainWindow::makeMenus()
         if (m_attach->isEmpty())
             m_attach->addAction("There is no other part")->setEnabled(false);
     });
-    fill(menuBar()->addMenu("&Scene"), {"background-new", "background-practice", "-", "tool-camera", "camera-left", "camera-right", "camera-in", "camera-out", "-", "lock-others", "unlock-all", "show-all", "-", "style-panel", "style-leave", "style-park"});
+    fill(menuBar()->addMenu("&Scene"), {"background-new", "background-practice", "-", "tool-camera", "camera-left", "camera-right", "camera-in", "camera-out", "-", "lock-others", "unlock-all", "show-all", "-", "style-panel", "style-leave"});
     QMenu* part = menuBar()->addMenu("P&art");
     fill(part, {"new-part", "import", "-", "rename", "duplicate", "delete", "-"});
     part->addMenu(m_attach);

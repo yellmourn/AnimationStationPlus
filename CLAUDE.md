@@ -19,8 +19,17 @@
 - `Scene::stand(frame)` = how everything stands in a frame: the way between poses (`Pose::move`), loops and pins are worked out there and nowhere
   else. `Part::pose(f)` returns a value; change poses through `poseForEdit`, and through `Part::changeRange` when frames are chosen.
 - A reference into `scene.parts` goes stale when the scene was copied in between (lists are shared until changed).
-- The pages of the tool options stand in the order of `Canvas::Tool`.
-- Format 3 (stages 5 and 6); 1 and 2 are still read. Sounds lie as files in the project's "sounds" folder, recovery shares them.
+- The pages of the tool options stand in the order of `Canvas::Tool`; the camera's is the last one.
+- Depth and camera (`core/Camera`): `Part::distance` (0 = where characters stand, adds up along the parents; people see it as a speed in %, `Depth::speed`).
+  `Scene::camera` = keys (place, zoom, tilt). `Scene::stand` puts the camera on the matrices last (`Stand::cam`); code that works out poses asks for
+  `stand(f, pins, helpers, false)`, or the camera ends up in a pose. New things on a scene go through `Scene::toView`, so they land where the camera looks.
+  `Part::repeat` = goes on sideways without an end (`drawEndless` in Render: cached tile with its edge copied around it, or thin lines show), `Part::drift` = moves by itself.
+- A background = an empty part (`Part::Base`, role "background", `Background::is`) with its layers as branches; not every Base is a character. Starter::addBackground =
+  our practice meadow.
+- `ScenePanel` (model: the Scene Explorer of 3ds Max): tree with eye and lock on every row; a click there takes the whole branch, Alt = that one alone. What a row
+  shows must be in the `state` text of `rebuild()`. A next switch gets a column of its own. Locked parts can be chosen in the list, never in the picture.
+  `Document::kCamera` = the camera is selected; it is as long as the Camera tool is held. Commands: `MainWindowScene.cpp`, canvas: `CanvasScene.cpp`.
+- Format 4 (bones, backgrounds, camera); 1 to 3 are still read. Sounds lie as files in the project's "sounds" folder, recovery shares them.
 - Sound: `Sound` (16-bit stereo 48 kHz; `Mixing` = what is heard, also for the video), `SoundDevice.cpp` (`SoundOut`, `SoundIn` = winmm; silent elsewhere). While
   playing, the picture follows `SoundOut::heard()`. `Lips` = mouth shapes: Rhubarb (own process, `lips/` next to the program, CI fetches it by checksum
   `RHUBARB_SHA256` and adds `installer/utf8.manifest`, or it fails in folders with letters outside English) or our own simple listener when it isn't there or fails. `Part::mouth` = which drawing is which shape, `Part::voice` = the clips it speaks.
@@ -29,17 +38,23 @@
   random numbers without a seed). Roles (`CharacterMake.cpp`) = which part is a leg, an eye...; guessed from names. `Movement` = ready and own movements, become
   poses. `Starter` = our own practice character and mouths.
 - Timeline rows: value >= kSound = a sound, >= kBoard = a board, else a part. Sounds stand on top.
-- `CharacterPanel` and `SoundPanel` set their own height (`event()`): the scroll area is late when rows appear. New buttons there need short texts (width check).
+- `CharacterPanel`, `SoundPanel` and `ScenePanel` set their own height (`event()`): the scroll area is late when rows appear. New buttons there need short texts (width check).
 - Don't use QKeySequence::Undo (on Windows it holds Alt+Backspace too). Never name a member slots or signals.
 - The window must fit a 1366 x 768 screen (checked): panels go through `scrolled()`.
 - Saved panel arrangements: raise `kLayoutVersion` in MainWindow.cpp when panels change.
 - Checks: `cmake -S . -B build -G Ninja && cmake --build build && QT_QPA_PLATFORM=offscreen build/aspcheck [folder for pictures]`. A new command or
   feature gets a check there. `ASP_AUTOSAVE_SECONDS` = shorter autosave. One part alone: `ASP_ONLY=studio` (names in `main`), timings: `ASP_ONLY=speed`, a small screen: `ASP_SMALL=0.4`.
   `ASP_ONLY=cartoon` = the new windows plus a small cartoon as MP4; `ASP_VOICE=<wav>` = a real sentence for it and for the listener check.
+- Styles (`core/Style`): `Scene::style` + `Part::style` ("" = like what it hangs on, "scene", "none" = as drawn, or an id), worked out by `Styles::of`; `drawFrame` goes to
+  `Styles::draw` when `Styles::used`, so GIFs and videos have it too. Each drawing is split once into flat color + ink (cached by its id), parts are joined to
+  volumes by their role, pumped up to a relief and lit; results are cached for each volume. A new style = a line in `all()` + a recipe. `RenderOptions::styled`
+  = false shows the person's own colors (drawing, filling, picking, cutting), `quick` = coarser (playing, dragging). It must not flicker: no screen-fixed patterns
+  on figures, no unseeded random numbers. `StylePanel` = the window; the palette in the Scene panel = `ScenePanel::Look`. `ASP_STYLE_PICTURES=1 ASP_ONLY=style` = every style as a picture, with timings.
+- A panel in `scrolled()` that sets its own height needs `minimumSizeHint()` with `totalHeightForWidth`, or it and the scroll area resize each other forever.
 - Lessons (Help > Lessons, F1; Jason's wish): **every feature comes with at least one lesson**, in the same pull request. They teach, and Jason tests new
   versions with them. To add one, no existing file has to change:
   1. `resources/lessons/<NN>-<topic>.json` = one heading of the list, in the order of the numbers (10 first steps, 20 posing, 30 drawing, 40 figures,
-     50 characters, 60 sound): `{"group", "lessons": [{"id", "title", "minutes", "about", "scene", "files", "steps": [[text, spot, done], ...]}]}`.
+     50 characters, 60 sound, 70 scenes and backgrounds): `{"group", "lessons": [{"id", "title", "minutes", "about", "scene", "files", "steps": [[text, spot, done], ...]}]}`.
      Signs for texts, spots and done: top of `src/LessonCoach.h`. One thing to do in each step, short everyday words. What leaves no undo step
      can call `MainWindow::happened("event:<name>")`.
   2. Something to practice on: `static LessonScene x("name", [](Asp::Project& p) { ... });` in any file of src (ours: `PracticeScenes.cpp`), built from

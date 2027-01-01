@@ -152,7 +152,7 @@ void lessons(const QString& shots)
     for (const QString& s : Lessons::scenes()) {
         const Project project = Lessons::practice(s);
         for (const Part& p : project.scenes[0].parts) {
-            must(p.drawings.size() > 0 && std::all_of(p.drawings.begin(), p.drawings.end(), [](const DrawingPtr& d) { return d && !d->empty(); }), "the scene " + s + " has pictures");
+            must(p.kind != Part::Picture || (p.drawings.size() > 0 && std::all_of(p.drawings.begin(), p.drawings.end(), [](const DrawingPtr& d) { return d && !d->empty(); })), "the scene " + s + " has pictures");
             source += "\"" + p.name + "\"";
             for (const DrawingPtr& d : p.drawings)
                 source += d ? "\"" + d->name + "\"" : QString();
