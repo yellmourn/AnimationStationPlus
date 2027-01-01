@@ -1,5 +1,7 @@
 #include "Psd.h"
 
+#include <QPainter>
+
 #include <QHash>
 #include <QSet>
 #include <QtEndian>
@@ -414,6 +416,38 @@ bool read(const QByteArray& data, File* out, QString* error)
     out->notes = QStringList(notes.begin(), notes.end());
     out->notes.sort();
     return true;
+}
+
+// Everything in a group as one picture
+QImage flat(const File& f, int layer, QPoint* at)
+{
+    const auto& l = f.layers[layer];
+    if (!l.group) {
+        *at = l.at;
+        return l.image;
+    }
+    QRect box;
+    QList<std::pair<QImage, std::pair<QPoint, double>>> all;
+    for (int i = 0; i < f.layers.size(); ++i)
+        if (f.layers[i].parent == layer && f.layers[i].visible) {
+            QPoint p;
+            const QImage img = flat(f, i, &p);
+            if (img.isNull())
+                continue;
+            box |= QRect(p, img.size());
+            all.append({img, {p, f.layers[i].opacity}});
+        }
+    if (box.isEmpty())
+        return {};
+    QImage out(box.size(), QImage::Format_ARGB32_Premultiplied);
+    out.fill(Qt::transparent);
+    QPainter p(&out);
+    for (int i = int(all.size()) - 1; i >= 0; --i) {
+        p.setOpacity(all[i].second.second);
+        p.drawImage(all[i].second.first - box.topLeft(), all[i].first);
+    }
+    *at = box.topLeft();
+    return out;
 }
 
 } // namespace Asp::Psd

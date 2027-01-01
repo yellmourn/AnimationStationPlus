@@ -22,6 +22,7 @@ class ColorPanel;
 class DrawingsPanel;
 class CharacterPanel;
 class SoundPanel;
+class ModelPanel;
 class QSlider;
 class QSpinBox;
 class QStackedWidget;
@@ -50,6 +51,10 @@ public:
     void addSound(const Asp::SoundPtr& s, Asp::SoundTrack::Kind kind, int frame);
     // Listens to a clip and moves the mouth. mouth "" = a new one of ours.
     bool speak(const QString& clip, const QString& mouth, const QList<int>& shapes, bool english, const QString& words);
+    bool importModel(const QString& file);
+    void addModel(const Asp::SolidPtr& s, const QString& name);
+    // files: the three-quarter view and the side view ("" = not there), layered or plain. left: they look to the left.
+    bool turnaround(const QString& part, const QStringList& files, bool left, bool bothSides, QStringList* notes, QString* error);
     void offerRecovery();
     bool saveTo(const QString& file);
     void autosaveNow();
@@ -135,6 +140,7 @@ private:
     DrawingsPanel* m_drawings = nullptr;
     CharacterPanel* m_character = nullptr;
     SoundPanel* m_sound = nullptr;
+    ModelPanel* m_model = nullptr;
     QMenu *m_attach = nullptr;
     QWidget *m_bendNone = nullptr, *m_bendSome = nullptr;
     QLabel* m_bendText = nullptr;

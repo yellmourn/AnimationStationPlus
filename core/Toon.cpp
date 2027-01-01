@@ -121,6 +121,40 @@ QRgb pick(const QImage& t, float u, float v) // bilinear, repeats; not premultip
                  mix(qAlpha(a), qAlpha(b), qAlpha(c), qAlpha(d)));
 }
 
+// What belongs together: a clear line goes on where it gets faint, faint ones alone and specks go away. edge = pixel * 2 + faint
+std::vector<int> lines(const std::vector<int>& edges, int side, int least)
+{
+    std::vector<uchar> mark(size_t(side) * side, 0); // 1 faint, 2 clear
+    for (int e : edges)
+        mark[size_t(e / 2)] = std::max<uchar>(mark[size_t(e / 2)], e % 2 ? 1 : 2);
+    std::vector<int> out, all, open;
+    for (int e : edges) {
+        if (!mark[size_t(e / 2)])
+            continue;
+        all.clear();
+        open.assign(1, e / 2);
+        int clear = mark[size_t(e / 2)] == 2, left = side, right = 0, top = side, bottom = 0;
+        mark[size_t(e / 2)] = 0;
+        while (!open.empty()) {
+            const int i = open.back(), x = i % side, y = i / side;
+            open.pop_back();
+            all.push_back(i);
+            left = std::min(left, x), right = std::max(right, x), top = std::min(top, y), bottom = std::max(bottom, y);
+            for (int b = std::max(0, y - 2); b <= std::min(side - 1, y + 2); ++b)
+                for (int a = std::max(0, x - 2); a <= std::min(side - 1, x + 2); ++a)
+                    if (uchar& m = mark[size_t(b) * side + a]; m) {
+                        clear += m == 2;
+                        m = 0;
+                        open.push_back(b * side + a);
+                    }
+        }
+        if (clear * 4 >= int(all.size()) && std::max(right - left, bottom - top) >= least)
+            out.insert(out.end(), all.begin(), all.end());
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
 } // namespace
 
 Sheet sheet(const Solid& s, const QMap<QString, double>& dials, const Cartoon& how, int side)
@@ -216,7 +250,7 @@ Sheet sheet(const Solid& s, const QMap<QString, double>& dials, const Cartoon& h
         const float* const deep = depth.constData();
         bands(side - 1, [&](int top, int bottom) {
             std::vector<int> here;
-            auto test = [&](qsizetype i, qsizetype j) -> int { // the pixel the line belongs to
+            auto test = [&](qsizetype i, qsizetype j, bool* faint) -> int { // the pixel the line belongs to
                 const bool a = whats[i] >= 0, b = whats[j] >= 0;
                 if (a != b)
                     return int(a ? i : j);
@@ -225,10 +259,13 @@ Sheet sheet(const Solid& s, const QMap<QString, double>& dials, const Cartoon& h
                 const QVector3D &n = ways[i], &m = ways[j];
                 const float d = deep[i] - deep[j];
                 const float steep = std::max(std::hypot(n.x(), n.y()) / std::max(0.12f, n.z()), std::hypot(m.x(), m.y()) / std::max(0.12f, m.z()));
-                if (std::abs(d) > 0.022f + steep * step * 2)
-                    return int(d > 0 ? i : j);
-                if (QVector3D::dotProduct(n, m) < 0.35f)
-                    return int(i);
+                const float over = std::abs(d) - steep * step * 2, same = QVector3D::dotProduct(n, m);
+                if (over > 0.022f || same < 0.35f)
+                    return int(over > 0.022f && d < 0 ? j : i);
+                if (over > 0.006f || same < 0.7f || (whats[i] != whats[j] && over > 0)) { // may go on with a clear line, but doesn't make one
+                    *faint = true;
+                    return int(d < 0 ? j : i);
+                }
                 return -1;
             };
             for (int y = top; y < bottom; ++y)
@@ -236,15 +273,17 @@ Sheet sheet(const Solid& s, const QMap<QString, double>& dials, const Cartoon& h
                     const qsizetype i = qsizetype(y) * side + x;
                     if (whats[i] < 0 && whats[i + 1] < 0 && whats[i + side] < 0)
                         continue;
-                    for (qsizetype j : {i + 1, i + side})
-                        if (const int e = test(i, j); e >= 0)
-                            here.push_back(e);
+                    for (qsizetype j : {i + 1, i + side}) {
+                        bool faint = false;
+                        if (const int e = test(i, j, &faint); e >= 0)
+                            here.push_back(e * 2 + faint);
+                    }
                 }
             QMutexLocker l(&lock);
             edges.insert(edges.end(), here.begin(), here.end());
         });
         std::sort(edges.begin(), edges.end());
-        edges.erase(std::unique(edges.begin(), edges.end()), edges.end());
+        edges = lines(edges, side, int(12.0 * side / kSide));
         const int wide = int(std::ceil(r + 1));
         for (const int e : edges) {
             const int ex = e % side, ey = e / side;
@@ -343,8 +382,10 @@ Part part(const SolidPtr& s, const QString& name)
     Pose q;
     q.dials = s->start;
     p.poses = {q};
-    p.drawings = {drawing(p, q)};
+    const DrawingPtr now = drawing(p, q);
+    p.drawings = {Drawing::cropped(name, now->image, now->at)}; // (its edges become the frame around the part)
     p.pivot = {0, 0};
+    p.pivotSet = true;
     return p;
 }
 

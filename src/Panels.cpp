@@ -383,11 +383,13 @@ void DrawingsPanel::refresh()
     m_list->setCurrentRow(at);
     m_slider->setRange(0, p ? std::max(0, int(p->drawings.size()) - 1) : 0);
     m_slider->setValue(std::max(0, at));
-    const bool free = p && !p->locked;
+    const bool free = p && !p->locked && !p->solid;
     m_slider->setEnabled(free && p->drawings.size() > 1);
     m_list->setEnabled(free);
     m_title->setText(p ? QString("<b>%1</b>&nbsp;&nbsp;drawing %2 of %3").arg(p->name.toHtmlEscaped()).arg(at + 1).arg(p->drawings.size()) : QString("Click a part to see its drawings"));
-    if (p) {
+    if (p && p->solid) {
+        m_note->setText("This is a 3D model. Turn it in the 3D panel.");
+    } else if (p) {
         const int a = p->usedFrom(f), b = p->usedTo(f, p->loopTo ? p->loopTo : n);
         m_note->setText(p->loopTo && f > p->loopTo ? QString("Repeats frame %1").arg(p->drawingFrame(f))
                         : a == b ? QString("Only in frame %1. What you draw here changes nothing else.").arg(a)

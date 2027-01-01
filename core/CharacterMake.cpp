@@ -2,6 +2,7 @@
 
 #include "Bend.h"
 #include "Character.h"
+#include "Solid.h"
 #include "Lips.h"
 
 #include <algorithm>
@@ -50,6 +51,43 @@ void put(Control* c, const Look& l)
 bool makeTurn(Scene* s, int root, int frame, QString* error)
 {
     const Part& head = s->parts[root];
+    if (head.solid) { // it only has to be told how far; a whole figure turns its head
+        QString on, under;
+        bool body = false;
+        for (const Solid::Joint& j : head.solid->joints) {
+            on = j.label == "Head" ? j.name : on;
+            under = j.label == "Neck" ? j.name : under;
+            body = body || j.label == "Hips";
+        }
+        Control& c = s->controls[control(s, root, Control::Turn)];
+        const struct {
+            const char* name;
+            QPointF at;
+            double turn, tip;
+        } views[] = {{"Left", {-1, 0}, -90, 0}, {"Right", {1, 0}, 90, 0}, {"Up", {0, -1}, 0, 30}, {"Down", {0, 1}, 0, -25}};
+        for (const auto& v : views) {
+            Look l;
+            l.name = v.name;
+            l.at = v.at;
+            Change k;
+            auto add = [&](const QString& joint, double share) {
+                if (v.turn != 0)
+                    k.dials.insert(joint + "turn", v.turn * share);
+                if (v.tip != 0)
+                    k.dials.insert(joint + "tip", v.tip * share);
+            };
+            if (!body || on.isEmpty())
+                add({}, 1);
+            else {
+                add("joint:" + on + ":", under.isEmpty() ? 0.8 : 0.55);
+                if (!under.isEmpty())
+                    add("joint:" + under + ":", 0.35);
+            }
+            l.parts.insert(head.id, k);
+            put(&c, l);
+        }
+        return true;
+    }
     const Stand st = s->stand(frame, false, false);
     const QRectF box = boxOf(head);
     QList<int> on;

@@ -168,6 +168,8 @@ struct Change {
     int from = -1, drawing = -1; // shows `drawing` where the part would show `from`
     QList<QPointF> bend;
     bool gone = false;               // isn't seen from there (goes away in the middle of the way, never half see-through)
+    int whole = -1;                  // the view is one picture of everything: this drawing (all of the front view in one) turns into it, ...
+    bool atOnce = false;             // ... and the parts that are in it make room as soon as the turn begins
     QMap<QString, double> dials;     // added up
     bool any() const;
     static Change between(const Pose& before, const Pose& now);

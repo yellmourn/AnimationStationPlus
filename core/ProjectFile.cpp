@@ -93,6 +93,10 @@ QJsonObject toJson(const Change& c)
         o["bend"] = points(c.bend);
     if (c.gone)
         o["gone"] = true;
+    if (c.whole >= 0)
+        o["whole"] = c.whole;
+    if (c.atOnce)
+        o["atOnce"] = true;
     if (!c.dials.isEmpty())
         o["dials"] = toJson(c.dials);
     return o;
@@ -111,6 +115,8 @@ Change change(const QJsonObject& o)
     c.drawing = o["drawing"].toInt(-1);
     c.bend = points(o["bend"]);
     c.gone = o["gone"].toBool();
+    c.whole = o["whole"].toInt(-1);
+    c.atOnce = o["atOnce"].toBool();
     c.dials = dials(o["dials"]);
     return c;
 }

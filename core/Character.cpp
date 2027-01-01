@@ -57,7 +57,7 @@ void Change::put(Pose* p, double t) const
             p->setBent(i, p->bent(i) + bend[i] * t);
     for (auto it = dials.begin(); it != dials.end(); ++it)
         p->dials[it.key()] += it.value() * t;
-    if (gone && t >= 0.6)
+    if (gone && t >= (atOnce ? 0.5 : 0.6))
         p->opacity = 0;
     if (t >= 0.5) {
         p->order += order;
@@ -571,14 +571,19 @@ static void blend(const Control& c, const QList<double>& w, const QString& part,
 {
     QMap<int, double> much;
     double rest = 1;
+    const int drawn = own;
     for (int i = 0; i < c.looks.size(); ++i) {
         if (w[i] <= 1e-6 || std::abs(c.looks[i].at.x()) < std::abs(c.looks[i].at.y())) // (up and down go on top)
             continue;
         const auto it = c.looks[i].parts.find(part);
-        much[it != c.looks[i].parts.end() && it->drawing >= 0 && it->from == own ? it->drawing : own] += w[i];
+        if (it != c.looks[i].parts.end() && it->whole >= 0 && it->from == drawn)
+            own = it->whole; // (it looks the same: the front view in one picture)
+        much[it != c.looks[i].parts.end() && it->drawing >= 0 && it->from == drawn ? it->drawing : drawn] += w[i];
         rest -= w[i];
     }
-    much[own] += std::max(0.0, rest);
+    much[drawn] += std::max(0.0, rest);
+    if (own != drawn)
+        much[own] += much.take(drawn);
     int a = -1, b = -1;
     for (auto it = much.begin(); it != much.end(); ++it)
         if (it.value() > 1e-6) {
@@ -617,6 +622,17 @@ void help(const Scene& s, int f, Stand* st)
                 for (auto it = c.looks[i].parts.begin(); it != c.looks[i].parts.end(); ++it)
                     if (const int k = s.indexOf(it.key()); k >= 0)
                         it->put(&st->pose[k], w[i]);
+        if (c.blend) { // between two views it isn't seen in, it isn't seen either
+            QHash<QString, double> gone;
+            for (int i = 0; i < c.looks.size(); ++i)
+                if (w[i] > 1e-6)
+                    for (auto it = c.looks[i].parts.begin(); it != c.looks[i].parts.end(); ++it)
+                        if (it->gone)
+                            gone[it.key()] += it->atOnce && w[i] > 1e-3 ? 1 : w[i];
+            for (auto it = gone.begin(); it != gone.end(); ++it)
+                if (const int k = s.indexOf(it.key()); k >= 0 && it.value() >= 0.6)
+                    st->pose[k].opacity = 0;
+        }
         for (auto o = own.begin(); o != own.end(); ++o)
             blend(c, w, s.parts[o.key()].id, o.value(), &st->pose[o.key()]);
     }

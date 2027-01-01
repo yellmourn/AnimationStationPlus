@@ -20,8 +20,6 @@ Match match(const QList<QPointF>& a, const QList<QPointF>& b);
 // The mesh of a drawing on its way to another one: t = 0 as it is, 1 = with the outline of the other.
 // Bent afterwards as the pose says. Worked out once for two drawings and kept.
 Bending::Mesh mesh(const DrawingPtr& from, const DrawingPtr& to, double t, const Bend& b, const Pose& p);
-// How much of the second drawing is seen (0 to 1): they change over in the middle of the way.
-double second(double t);
 bool on(const Part& part, const Pose& p); // is this pose between two drawings?
 
 } // namespace Asp::Morph

@@ -769,6 +769,7 @@ void Scene::removeDrawing(int part, int index)
             if (auto it = l.parts.find(p.id); it != l.parts.end()) {
                 it->from = moved(it->from, std::max(0, index - 1));
                 it->drawing = moved(it->drawing, -1);
+                it->whole = moved(it->whole, -1);
             }
 }
 

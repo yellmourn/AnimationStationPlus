@@ -1,6 +1,13 @@
 #include "Turnaround.h"
 
 #include "Character.h"
+#include "Psd.h"
+#include "Render.h"
+
+#include <QFile>
+#include <QFileInfo>
+#include <QImageReader>
+#include <QPainter>
 
 #include <algorithm>
 #include <cmath>
@@ -24,6 +31,40 @@ QRect seen(const Piece& p) // only where something is
 {
     const auto d = Drawing::cropped({}, p.image, p.at);
     return d && !d->empty() ? d->rect() : QRect();
+}
+
+// The head with everything on it as it looks now, as one drawing in the space of the head
+DrawingPtr allInOne(const Scene& s, int root, int frame)
+{
+    const Stand st = s.stand(frame, false, false);
+    bool ok = false;
+    const QTransform back = st.to[root].inverted(&ok);
+    if (!ok)
+        return {};
+    QRectF box;
+    RenderOptions o;
+    o.background = false;
+    for (int i : s.family(root))
+        if (const Part& p = s.parts[i]; !p.hidden && p.visible(frame)) {
+            o.only.insert(p.id);
+            if (const Drawing* d = p.drawings.value(st.pose[i].drawing).get(); d && !d->empty())
+                box |= (st.to[i] * back).mapRect(QRectF(d->rect()));
+        }
+    const QRect r = box.toAlignedRect().adjusted(-2, -2, 2, 2);
+    if (r.isEmpty() || r.width() > 8000 || r.height() > 8000)
+        return {};
+    QImage img(r.size(), QImage::Format_ARGB32_Premultiplied);
+    img.fill(Qt::transparent);
+    QPainter p(&img);
+    p.setRenderHint(QPainter::SmoothPixmapTransform);
+    p.translate(-r.topLeft());
+    p.setTransform(back, true);
+    Scene plain = s; // (without boards and helpers)
+    plain.controls.clear();
+    plain.helpers.clear();
+    drawFrame(p, plain, frame, {1, 1}, o);
+    p.end();
+    return Drawing::cropped("Front", img, r.topLeft());
 }
 
 QString otherSide(const QString& s, const QString& a, const QString& b) // left <-> right, in any spelling
@@ -57,6 +98,49 @@ int partFor(const Scene& s, int root, const QString& name)
     return found;
 }
 
+View fromFile(const Scene& s, int root, const QString& path, QString* error)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) {
+        fail(error, QFileInfo(path).fileName() + ": " + f.errorString());
+        return {};
+    }
+    const QByteArray start = f.peek(4);
+    View out;
+    if (!Psd::isPsd(start)) {
+        QImageReader r(&f);
+        r.setDecideFormatFromContent(true);
+        const QImage img = r.read();
+        if (img.isNull())
+            fail(error, QFileInfo(path).fileName() + ": " + r.errorString());
+        else
+            out.append({s.parts[root].name, img.convertToFormat(QImage::Format_ARGB32_Premultiplied), {}, false, s.family(root).size() > 1});
+        return out;
+    }
+    Psd::File psd;
+    QString why;
+    if (!Psd::read(f.readAll(), &psd, &why)) {
+        fail(error, QFileInfo(path).fileName() + ": " + why);
+        return {};
+    }
+    QList<bool> taken(psd.layers.size(), false); // it is in a group that was used, or can't be seen
+    for (int i = 0; i < psd.layers.size(); ++i) { // (a group comes before what is in it)
+        const Psd::Layer& l = psd.layers[i];
+        taken[i] = !l.visible || (l.parent >= 0 && taken[l.parent]);
+        if (taken[i] || (l.group && partFor(s, root, l.name) < 0))
+            continue;
+        taken[i] = true;
+        Piece p;
+        p.name = l.name;
+        p.image = Psd::flat(psd, i, &p.at).convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        if (!p.image.isNull())
+            out.append(p);
+    }
+    if (out.isEmpty())
+        fail(error, QFileInfo(path).fileName() + ": nothing to see in it.");
+    return out;
+}
+
 View fitted(const Scene& s, int root, int frame, const View& v, bool* wasMoved)
 {
     *wasMoved = false;
@@ -64,7 +148,10 @@ View fitted(const Scene& s, int root, int frame, const View& v, bool* wasMoved)
     for (const Piece& p : v)
         if (v.size() == 1 || partFor(s, root, p.name) == root)
             head |= QRectF(seen(p));
-    const QRectF front = boxOf(s.parts[root], frame);
+    QRectF front = boxOf(s.parts[root], frame);
+    if (v.size() == 1 && v[0].whole)
+        if (const DrawingPtr all = allInOne(s, root, frame))
+            front = all->rect();
     if (head.isEmpty() || front.isEmpty())
         return v;
     const double k = front.height() / head.height();
@@ -148,6 +235,7 @@ bool add(Scene* s, int root, int frame, const QString& name, const QPointF& at, 
         s->controls.append(c);
         ci = int(s->controls.size()) - 1;
     }
+    const bool whole = all.size() == 1 && all[0].piece.whole;
     Look look;
     look.name = name;
     look.at = at;
@@ -192,11 +280,22 @@ bool add(Scene* s, int root, int frame, const QString& name, const QPointF& at, 
             k.from = own;
             k.drawing = int(p.drawings.size());
             p.drawings.append(d);
+            if (whole) {
+                for (int n = 0; n < p.drawings.size(); ++n) // (made anew when the front has changed since)
+                    if (p.drawings[n]->name == "Front" && n != own)
+                        k.whole = n;
+                const DrawingPtr front = allInOne(*s, root, frame);
+                if (front && k.whole >= 0 && p.drawings[k.whole]->image != front->image)
+                    p.replaceDrawing(k.whole, front);
+                else if (front && k.whole < 0) {
+                    k.whole = int(p.drawings.size());
+                    p.drawings.append(front);
+                }
+            }
             for (QList<DrawingPtr>& w : p.wardrobe)
                 if (!w.isEmpty()) {
-                    while (w.size() < k.drawing)
+                    while (w.size() < p.drawings.size())
                         w.append(p.drawings[w.size()]);
-                    w.append(d);
                 }
         }
         look.parts.insert(p.id, k);
@@ -219,6 +318,7 @@ bool add(Scene* s, int root, int frame, const QString& name, const QPointF& at, 
             if (l.parts.contains(id) && l.at.x() * at.x() > 0 && std::abs(l.at.x()) < std::abs(at.x()))
                 k = l.parts.value(id);
         k.gone = true;
+        k.atOnce = whole;
         look.parts.insert(id, k);
     }
     Control& put = s->controls[ci];

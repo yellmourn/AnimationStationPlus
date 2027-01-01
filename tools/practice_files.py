@@ -4,12 +4,15 @@
     pip install cairosvg pillow numpy piper-tts      (and ffmpeg)
     python3 tools/practice_files.py [piper voice .onnx]
 
+The heads for the turnaround are drawn by the program itself (core/StarterViews.cpp):
+
+    ASP_ONLY=turning ASP_HEADS=/tmp/heads build/aspcheck && python3 tools/practice_files.py --heads /tmp/heads
+
 The voice is en_US-ljspeech-medium of the piper voices (made from recordings in the public domain). Without it, only the
 other files are made."""
 import io, re, struct, subprocess, sys, tempfile, wave
 from pathlib import Path
 
-import cairosvg
 import numpy as np
 from PIL import Image
 
@@ -18,6 +21,7 @@ LESSONS = Path(__file__).resolve().parent.parent / "resources/lessons"
 
 def group(svg, name):
     """One <g id> of a picture, alone."""
+    import cairosvg
     parts = re.split(r'(?=<g id=)', svg)
     head, groups = parts[0], parts[1:]
     return Image.open(io.BytesIO(cairosvg.svg2png(bytestring=(head + next(g for g in groups if f'id="{name}"' in g).replace("</svg>", "") + "</svg>").encode()))).convert("RGBA")
@@ -112,6 +116,14 @@ def boing():
     f = 170 + 90 * np.exp(-t * 3) * np.sin(2 * np.pi * 11 * t) + 60 * t
     return np.sin(2 * np.pi * np.cumsum(f) / 44100) * np.exp(-t * 4.5) * np.minimum(1, t * 300) * 0.8
 
+
+if sys.argv[1:2] == ["--heads"]:
+    (LESSONS / "files/turnaround").mkdir(parents=True, exist_ok=True)
+    for name in ("Halfway", "Side"):
+        front_first = sorted((Path(sys.argv[2]) / name.lower()).glob("*.png"))
+        layers = [(f.stem.split(" ", 1)[1], Image.open(f).convert("RGBA"), 0) for f in reversed(front_first)]
+        (LESSONS / "files/turnaround" / f"{name}.psd").write_bytes(psd(layers[0][1].size, layers))
+    sys.exit()
 
 svg = (LESSONS / "art/robot.svg").read_text()
 g = lambda name: group(svg, name)

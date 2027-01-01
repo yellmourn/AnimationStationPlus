@@ -260,12 +260,6 @@ Bending::Mesh mesh(const DrawingPtr& from, const DrawingPtr& to, double t, const
     return m;
 }
 
-double second(double t)
-{
-    const double x = std::clamp((t - 0.42) / 0.16, 0.0, 1.0);
-    return x * x * (3 - 2 * x);
-}
-
 bool on(const Part& part, const Pose& p)
 {
     const auto n = part.drawings.size();

@@ -13,13 +13,17 @@ struct Piece {
     QImage image;        // premultiplied
     QPoint at;           // in the picture of the view
     bool gone = false;   // not seen any more from there; its picture tells where it went
+    bool whole = false;  // the head with everything on it
 };
 using View = QList<Piece>;   // front to back
 
+// From a picture file: every layer that has the name of a part, or the whole picture as one piece.
+View fromFile(const Scene& s, int root, const QString& path, QString* error);
 // Which part of the family of `root` a layer belongs to, -1 = none.
 int partFor(const Scene& s, int root, const QString& name);
 // The same height and the same middle as the head in front view, when the picture was drawn elsewhere or in another size.
 // Nothing happens when it fits already. `wasMoved`: to tell the person.
+// (a plain picture: with the front view as one picture, everything on the head included)
 View fitted(const Scene& s, int root, int frame, const View& v, bool* wasMoved);
 // Seen from the other side: mirrored, with left and right changed over.
 View mirrored(const Scene& s, int root, int frame, const View& v);

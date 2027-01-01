@@ -309,6 +309,10 @@ CharacterPanel::CharacterPanel(Document* doc, const std::function<QAction*(const
         });
     }
     a->addWidget(m_boards);
+    auto* views = new QToolButton;
+    views->setDefaultAction(command("turnaround"));
+    views->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    a->addWidget(views);
     auto* tr = new QHBoxLayout;
     m_takes = new QSpinBox;
     m_takes->setRange(0, 1000);
@@ -543,6 +547,17 @@ void CharacterPanel::padMenu(Control::Kind k, int look, const QPoint& at)
             });
         });
         m.addSeparator();
+    }
+    if (k == Control::Turn) {
+        QAction* blend = m.addAction("Drawings Turn into Each Other");
+        blend->setCheckable(true);
+        blend->setChecked(m_doc->scene().controls[c].blend);
+        connect(blend, &QAction::triggered, this, [=](bool on) {
+            edit(on ? "Blend Drawings" : "Swap Drawings", [&](Project& p) {
+                p.scenes[0].controls[c].blend = on;
+                return true;
+            });
+        });
     }
     connect(m.addAction("Turn into Ordinary Poses"), &QAction::triggered, this, [=] {
         edit("Turn into Poses", [&](Project& p) { return Character::toPoses(&p.scenes[0], p.scenes[0].controls[c].id); });

@@ -88,6 +88,8 @@ bool Canvas::prepare(Project* next, int* part)
         why = "is locked. Click its lock in the timeline first.";
     else if (p.hidden)
         why = "is hidden. Click its eye in the timeline first.";
+    else if (p.solid)
+        why = "is a 3D model, so you can't draw on it. Part > New Drawing starts a drawing of its own.";
     else if (!p.visible(f))
         why = "isn't on screen in this frame.";
     else if (!m_doc->solo.isEmpty() && !m_doc->solo.contains(p.id))
@@ -322,6 +324,8 @@ void Canvas::finishCut()
     const Part from = s.parts[i];
     if (from.locked || from.hidden || !from.visible(f))
         return emit say("\"" + from.name + "\" is locked or hidden.");
+    if (from.solid)
+        return emit say("\"" + from.name + "\" is a 3D model: it can't be cut.");
     bool ok = false;
     const QTransform back = s.transform(i, f).inverted(&ok);
     Paint::CutResult r;

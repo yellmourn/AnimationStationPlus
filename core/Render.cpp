@@ -59,12 +59,7 @@ void drawPart(QPainter& p, const Drawing& d, const QTransform& t, double opacity
     p.restore();
 }
 
-// One or two drawings as meshes; the second lies over the first, so much of it (they have the same outline then).
-struct Sheet {
-    const Drawing* d;
-    Bending::Mesh mesh;
-};
-void drawSheets(QPainter& p, const QList<Sheet>& sheets, double second, const QTransform& t, double opacity, const QColor& tint = {})
+void drawBent(QPainter& p, const Drawing& d, const Bending::Mesh& mesh, const QTransform& t, double opacity, const QColor& tint = {})
 {
     if (opacity <= 0)
         return;
@@ -75,23 +70,7 @@ void drawSheets(QPainter& p, const QList<Sheet>& sheets, double second, const QT
     if (p.hasClipping())
         seen &= pixels.mapRect(p.clipBoundingRect());
     QPoint origin;
-    QImage img = Bending::draw(*sheets[0].d, sheets[0].mesh, t * pixels, seen.toAlignedRect(), &origin);
-    if (sheets.size() > 1) {
-        QPoint at;
-        const QImage over = Bending::draw(*sheets[1].d, sheets[1].mesh, t * pixels, seen.toAlignedRect(), &at);
-        if (!over.isNull()) {
-            const QRect both = QRect(origin, img.size()) | QRect(at, over.size());
-            QImage one(both.size(), QImage::Format_ARGB32_Premultiplied);
-            one.fill(Qt::transparent);
-            QPainter q(&one);
-            q.drawImage(origin - both.topLeft(), img);
-            q.setOpacity(second);
-            q.drawImage(at - both.topLeft(), over);
-            q.end();
-            img = one;
-            origin = both.topLeft();
-        }
-    }
+    QImage img = Bending::draw(d, mesh, t * pixels, seen.toAlignedRect(), &origin);
     if (img.isNull())
         return;
     if (tint.isValid())
@@ -114,7 +93,7 @@ void drawAny(QPainter& p, const Part& part, const Pose& q, const QTransform& t, 
             return;
         if (!plain && Bending::isBent(part.bend, q)) { // put right by hand
             const DrawingPtr now = Toon::drawing(part, q);
-            return drawSheets(p, {{now.get(), Bending::mesh(*now, part.bend, q)}}, 1, t, opacity, tint);
+            return drawBent(p, *now, Bending::mesh(*now, part.bend, q), t, opacity, tint);
         }
         // Drawn anew in the size it is seen in
         const double ratio = p.device()->devicePixelRatioF();
@@ -133,15 +112,13 @@ void drawAny(QPainter& p, const Part& part, const Pose& q, const QTransform& t, 
     const Drawing& d = *part.drawings[q.drawing];
     if (!plain && Morph::on(part, q)) {
         const DrawingPtr &a = part.drawings[q.blendFrom], &b = part.drawings[q.blendTo];
-        const double second = Morph::second(q.blend);
-        QList<Sheet> sheets;
-        if (second < 1)
-            sheets.append({a.get(), Morph::mesh(a, b, q.blend, part.bend, q)});
-        if (second > 0)
-            sheets.append({b.get(), Morph::mesh(b, a, 1 - q.blend, part.bend, q)});
-        drawSheets(p, sheets, second, t, opacity, tint);
+        // One of the two at a time, never half see-through: in the middle they have the same outline, and the other one takes over
+        if (q.drawing == q.blendTo)
+            drawBent(p, *b, Morph::mesh(b, a, 1 - q.blend, part.bend, q), t, opacity, tint);
+        else
+            drawBent(p, *a, Morph::mesh(a, b, q.blend, part.bend, q), t, opacity, tint);
     } else if (!plain && Bending::isBent(part.bend, q))
-        drawSheets(p, {{&d, Bending::mesh(d, part.bend, q)}}, 1, t, opacity, tint);
+        drawBent(p, d, Bending::mesh(d, part.bend, q), t, opacity, tint);
     else
         drawPart(p, d, t, opacity, tint);
 }
