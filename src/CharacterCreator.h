@@ -36,10 +36,14 @@ public:
     Document* document() const { return m_doc; }
     Canvas* canvas() const { return m_canvas; }
     PartTree* tree() const { return m_tree; }
+    QString toolName() const; // the id of its command
     QAction* command(const QString& id) const { return m_actions.value(id); }
     void importFiles(const QStringList& files, bool ask = true);
     void addSkeleton(const QString& id);
     void say(const QString& text);
+
+signals:
+    void trying(bool on);
 
 public slots:
     void reject() override;

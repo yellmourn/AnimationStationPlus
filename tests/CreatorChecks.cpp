@@ -282,13 +282,15 @@ void creator(const QString& dir, const QString& shots)
     { // the hair that hangs near the arm stays with the head, the hand goes with the arm
         const Part& q = z->parts[pic];
         const Stand now = z->stand(1);
+        const auto ways = Bending::ways(*q.drawings.first(), q.bend);
+        CHECK(ways != nullptr);
         QPointF tail;
         for (int i = 0; i < flat.scenes[0].parts.size(); ++i)
             if (flat.scenes[0].parts[i].name == "Ponytail")
                 tail = real.to[i].map(Character::farEnd(flat.scenes[0].parts[i]));
         const int at = f.canvas()->weightPoint();
-        CHECK(!tail.isNull() && Bending::shares(q.bend, now.to[pic].inverted().map(tail)).value(at) < 0.02);
-        CHECK(Bending::shares(q.bend, now.to[pic].inverted().map(joint("hand-r", false))).value(at) > 0.9);
+        CHECK(!tail.isNull() && Bending::shares(q.bend, now.to[pic].inverted().map(tail), ways.get()).value(at) < 0.02);
+        CHECK(Bending::shares(q.bend, now.to[pic].inverted().map(joint("hand-r", false)), ways.get()).value(at) > 0.9);
     }
     const auto wide = z->parts[pic].bend.around[f.canvas()->weightPoint()];
     const QPointF h = f.canvas()->weightMark(3), foot = f.canvas()->boneLine(z->indexOf(fore)).p2();

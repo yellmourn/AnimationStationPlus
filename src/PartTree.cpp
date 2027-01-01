@@ -178,3 +178,14 @@ void PartTree::dropEvent(QDropEvent* e)
     if (onto && from && onto != from)
         emit dropped(from->data(0, Qt::UserRole).toString(), onto->data(0, Qt::UserRole).toString(), e->modifiers() & Qt::ControlModifier);
 }
+
+QRect PartTree::rowOf(const QString& name)
+{
+    for (QTreeWidgetItemIterator i(this); *i; ++i)
+        if ((*i)->text(0) == name) {
+            if (!viewport()->rect().contains(visualItemRect(*i)))
+                scrollToItem(*i);
+            return visualItemRect(*i) & viewport()->rect();
+        }
+    return {};
+}

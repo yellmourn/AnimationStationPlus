@@ -123,6 +123,25 @@ void LessonCoach::start(const Lesson& lesson)
     m_timer.start();
 }
 
+void LessonCoach::moveTo(QWidget* window)
+{
+    if (window == parentWidget())
+        return;
+    const bool was = isVisibleTo(parentWidget());
+    setParent(window);
+    if (m_ring)
+        m_ring->setParent(window);
+    m_moved = false;
+    m_before.change = m_host.state().change; // (each window counts its own steps)
+    if (m_done)
+        m_at.change = m_before.change;
+    if (!was)
+        return;
+    show();
+    place(true);
+    look();
+}
+
 void LessonCoach::stop()
 {
     const bool was = m_timer.isActive();
@@ -209,7 +228,7 @@ bool LessonCoach::isDone(const QString& done, const State& a, const State& b)
     if (kind == "select")
         return what.isEmpty() ? b.part != a.part : b.part == what;
     if (kind == "clip")
-        return !b.clip.isEmpty();
+        return what.isEmpty() ? !b.clip.isEmpty() : b.clip == what;
     if (kind == "range")
         return b.range;
     if (kind == "playing")
@@ -280,6 +299,13 @@ void LessonCoach::place(bool choose)
             m_corner = best;
         }
         r = corner(m_corner);
+        // A window that is narrow already has a place beside its picture: the picture stays free
+        if (const QRect aside = inside(m_host.rect("aside")); !aside.isEmpty()) {
+            QRect there(QPoint(aside.left(), aside.bottom() - r.height() + 1), r.size());
+            const QString about = m_step < m_lesson.steps.size() ? m_lesson.steps[m_step].spot : QString();
+            if (about == "canvas" || !there.intersects(inside(m_host.rect(about))))
+                r = there;
+        }
     }
     r.moveLeft(std::clamp(r.left(), all.left(), std::max(all.left(), all.right() - r.width())));
     r.moveTop(std::clamp(r.top(), all.top(), std::max(all.top(), all.bottom() - r.height())));
