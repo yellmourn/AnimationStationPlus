@@ -1970,7 +1970,10 @@ void MainWindow::refreshState()
     if (m_canvas->settings.setUp && (!part || part->bend.kind != Asp::Bend::Bones || (m_canvas->joint() < 0 && part->bend.points.size() > 1)))
         m_canvas->settings.setUp = false; // another part: bend, don't place joints
     refreshRig();
-    m_speed->setText(p.rate.text() + " FPS");
+    if (const QString speed = p.rate.text() + " FPS"; speed != m_speed->text()) {
+        m_speed->setText(speed);
+        fitBar();
+    }
     m_lengthText->setText(QString("%1 frames  ·  %2 s").arg(s.length).arg(s.length / p.rate.fps(), 0, 'f', 2));
     m_filling = true;
     m_frame->setMaximum(s.length);
@@ -2548,16 +2551,46 @@ void MainWindow::showEvent(QShowEvent* e)
     }
 }
 
-// In a narrow window the import button gives up its words, so that the last button of the bar stays.
+// In a narrow window the bar gives up what is easiest to find elsewhere (all of it is in the menus), so that its last button stays.
+void MainWindow::fitBar()
+{
+    auto* bar = findChild<QToolBar*>("main-bar");
+    const QList<QStringList> stages{{}, {"first", "last"}, {"undo", "redo"}, {"theme"}, {"onion"}}; // (the first one = the words of the import button)
+    auto drop = [&](int stage) {
+        if (stage == 0)
+            return m_import->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        for (const QString& id : stages[stage])
+            bar->removeAction(m_actions.value(id));
+    };
+    auto restore = [&](int stage) {
+        if (stage == 0)
+            return m_import->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        const QList<QAction*> there = bar->actions();
+        for (const QString& id : stages[stage]) {
+            QAction* a = m_actions.value(id);
+            int next = int(m_barOrder.indexOf(a)) + 1; // in front of the next one that is there
+            while (next < m_barOrder.size() && !there.contains(m_barOrder[next]))
+                ++next;
+            bar->insertAction(next < m_barOrder.size() ? m_barOrder[next] : nullptr, a);
+        }
+    };
+    if (m_barOrder.isEmpty())
+        m_barOrder = bar->actions();
+    while (!m_barSaved.isEmpty() && bar->sizeHint().width() + m_barSaved.last() <= width()) {
+        m_barSaved.removeLast();
+        restore(int(m_barSaved.size()));
+    }
+    while (m_barSaved.size() < stages.size() && bar->sizeHint().width() > width()) {
+        const int before = bar->sizeHint().width();
+        drop(int(m_barSaved.size()));
+        m_barSaved.append(before - bar->sizeHint().width());
+    }
+}
+
 void MainWindow::resizeEvent(QResizeEvent* e)
 {
     QMainWindow::resizeEvent(e);
-    const bool words = m_import->toolButtonStyle() == Qt::ToolButtonTextBesideIcon;
-    const int now = m_import->sizeHint().width(), bar = findChild<QToolBar*>("main-bar")->sizeHint().width();
-    m_import->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    const int full = bar + (words ? 0 : m_import->sizeHint().width() - now);
-    if (full > width())
-        m_import->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    fitBar();
 }
 
 void MainWindow::closeEvent(QCloseEvent* e)

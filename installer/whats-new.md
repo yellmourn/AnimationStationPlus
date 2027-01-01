@@ -18,6 +18,6 @@
 **Smaller changes**
 - Holding Shift and dragging in the timeline now chooses exactly the frames you drag over.
 - A sound with "music", "song" or "theme" in its name goes into a music row.
-- In a narrow window "Import Picture" shrinks to its icon, so "Save GIF or Video" stays in reach.
+- In a narrow window the tool bar leaves out a few buttons that are also in the menus, so "Save GIF or Video" stays in reach.
 
 **Not tried on a real PC yet.** Automatic checks play every lesson step by step, also on a Windows machine at GitHub, but nobody has used the home screen or the lessons by hand. Nobody has listened to the three practice sounds, and the recording lesson hasn't been tried with a microphone.

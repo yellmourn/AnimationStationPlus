@@ -116,6 +116,7 @@ private:
     void remember(const QString& file);
     void forget(const QString& file); // "" = all of them
     void fillHome();
+    void fitBar();
     void lockForHome();
     void exportFile();
     QDockWidget* panel(const QString& id) const;
@@ -138,6 +139,8 @@ private:
     QStackedWidget* m_options = nullptr;
     QSpinBox *m_frame = nullptr, *m_start = nullptr, *m_stop = nullptr;
     QToolButton *m_speed = nullptr, *m_import = nullptr;
+    QList<QAction*> m_barOrder; // the whole bar
+    QList<int> m_barSaved;      // how much room each step of making it shorter gave
     QLabel *m_zoomText = nullptr, *m_where = nullptr, *m_hint = nullptr, *m_lengthText = nullptr, *m_poseTitle = nullptr;
     QDoubleSpinBox *m_x = nullptr, *m_y = nullptr, *m_w = nullptr, *m_hgt = nullptr, *m_angle = nullptr, *m_px = nullptr, *m_py = nullptr;
     QSlider* m_width = nullptr;

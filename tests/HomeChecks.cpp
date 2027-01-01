@@ -127,13 +127,17 @@ void home(const QString& dir, const QString& shots)
     CHECK(w.windowTitle().startsWith("Waving"));
     shoot("editor");
     // The bar keeps its last button in a narrow window
-    w.resize(1200, 700);
-    wait(80);
-    CHECK(!w.spotRect("control:top/Save GIF or Video").isEmpty());
+    auto* bar = w.findChild<QToolBar*>("main-bar");
+    const QList<QAction*> whole = bar->actions();
+    for (int width : {1200, 1028, 1100, 1028}) {
+        w.resize(width, 700);
+        wait(60);
+        CHECK(!w.spotRect("control:top/Save GIF or Video").isEmpty() && !w.spotRect("control:top/Stop").isEmpty());
+    }
     shoot("narrow");
     w.resize(1440, 860);
     wait(80);
-    CHECK(!w.spotRect("control:top/Save GIF or Video").isEmpty());
+    CHECK(!w.spotRect("control:top/Save GIF or Video").isEmpty() && (w.width() < 1400 || bar->actions() == whole));
 
     // There and back: panels stand as before, also closed ones; nothing was changed
     QDockWidget* color = nullptr;
