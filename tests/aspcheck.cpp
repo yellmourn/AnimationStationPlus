@@ -1396,6 +1396,7 @@ static void loading(const QString& shots)
     QObject::connect(&s, &Splash::finished, [&] { over = true; });
     s.say("The window");
     s.show();
+    CHECK(s.grab().toImage().scaled(376, 450).pixelColor(306, 72).lightness() < 150); // no plus, also not in the very first picture
     QElapsedTimer t;
     t.start();
     wait(1500);

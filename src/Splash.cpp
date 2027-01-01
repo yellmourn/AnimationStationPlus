@@ -24,7 +24,9 @@ Splash::Splash() : QWidget(nullptr, Qt::SplashScreen | Qt::FramelessWindowHint |
     m_frames.resize(kFrames);
     const int side = int(kSide * devicePixelRatioF());
     auto fit = [side](const QImage& i) { return i.width() > side ? i.scaled(side, side, Qt::KeepAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_ARGB32_Premultiplied) : i.convertToFormat(QImage::Format_ARGB32_Premultiplied); };
-    QImage first(":/app.png"); // there at once, until the first moving picture is ready
+    QImage first = QImageReader(":/loading.webp").read(); // there at once; not the icon, which has a plus the animation hasn't
+    if (first.isNull())
+        first = QImage(":/app.png");
     m_frames[0] = fit(first);
     m_have = 1;
     QImage* out = m_frames.data();
