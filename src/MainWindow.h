@@ -19,6 +19,7 @@ class QLabel;
 class QCheckBox;
 class ColorPanel;
 class DrawingsPanel;
+class HomePage;
 class CharacterPanel;
 class SoundPanel;
 class QSlider;
@@ -40,6 +41,11 @@ public:
     Timeline* timeline() const { return m_timeline; }
     QAction* command(const QString& id) const { return m_actions.value(id); }
     QStringList commands() const { return m_actions.keys(); }
+
+    // The start screen. It covers tools and panels, and goes away by itself as soon as something happens to the document.
+    void showHome(bool on);
+    bool atHome() const;
+    HomePage* home() const { return m_home; }
 
     void openFile(const QString& file);         // a project or pictures
     int importPictures(const QStringList& files); // how many came in
@@ -100,6 +106,9 @@ private:
     bool saveAs();
     void open(const QString& project);
     void remember(const QString& file);
+    void forget(const QString& file); // "" = all of them
+    void fillHome();
+    void lockForHome();
     void exportFile();
 
     Document* m_doc;
@@ -110,6 +119,11 @@ private:
     QActionGroup* m_tools = nullptr;
     QMenu *m_recent = nullptr, *m_layouts = nullptr, *m_poseMenu = nullptr;
     QList<QDockWidget*> m_docks;
+    QStackedWidget* m_middle = nullptr; // the editor or the home screen
+    HomePage* m_home = nullptr;
+    QByteArray m_homeLayout;            // how the panels stood before
+    QList<QAction*> m_homeLocked;       // can't be used there
+    bool m_goBack = false;              // there is something to go back to
     QStackedWidget* m_options = nullptr;
     QSpinBox *m_frame = nullptr, *m_start = nullptr, *m_stop = nullptr;
     QToolButton* m_speed = nullptr;

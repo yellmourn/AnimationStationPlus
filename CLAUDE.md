@@ -13,6 +13,10 @@
 - `src/`: `Document` (apply/preview, undo, frame, selection, chosen frames), `Canvas` (posing; drawing and cutting in `CanvasDraw.cpp`, bending
   and pulling in `CanvasRig.cpp`), `Panels` (Color, Drawings), `Timeline` (also the list of parts), `MainWindow` (all commands in
   `makeActions`, ids in `m_actions`), `Dialogs`, `Splash`, `Theme` (colors, icons as SVG paths).
+- Home screen: `HomePage` (shows and asks), `MainWindow::showHome` (does the work). main.cpp starts there, a `MainWindow` made by the checks starts in the editor.
+  Every change of the document (`Document::changed`) closes it. While it shows, only the commands named in `lockForHome` work: a new command that makes
+  sense without a project goes on that list. Its Lessons button triggers the command "lessons". Saving puts `preview.png` into the project's folder.
+  The loading screen shows the animation and nothing else (Jason's wish). Checks: `ASP_ONLY=home,loading`.
 - A frame without a pose uses the last pose before it. A part's position is where its turning point is, in the drawing space of its parent.
   `Drawing::at` = where the picture lies in the space of its part, so a drawing can grow without anything moving. `Part::anchor` = the spot of the
   parent a part hangs on (it goes along when the parent bends).

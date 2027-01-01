@@ -12,6 +12,7 @@ void mouse(QWidget* w, QEvent::Type t, QPointF at, Qt::MouseButton b = Qt::LeftB
 void drag(QWidget* w, QPointF from, QPointF to, Qt::KeyboardModifiers m = {});
 
 // SoundChecks.cpp, CharacterChecks.cpp
+void home(const QString& dir, const QString& shots); // HomeChecks.cpp
 void sound(const QString& dir, const QString& shots);
 void character(const QString& dir, const QString& shots);
 void cartoon(const QString& dir, const QString& shots); // CartoonChecks.cpp
