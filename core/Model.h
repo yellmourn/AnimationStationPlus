@@ -51,6 +51,13 @@ QImage halved(const QImage& s);
 
 // How a part can be bent. The points lie in the space of the part's drawings, as they are at rest. A pose holds one value
 // for each of them: how far a grid point or a pin was moved, or (bones) the angle of the bone that ends there, in x.
+// How far a bone holds on to the picture around it: the width of a shape on both sides of it, at its start and at its end. What lies
+// between two bones goes with the one whose shape it is deeper in. Left and right as seen along the bone.
+struct Envelope {
+    double left[2] = {0, 0}, right[2] = {0, 0}; // start, end; pixels of the picture
+    bool only = false;                          // nothing outside the shape goes along
+};
+
 struct Bend {
     enum Kind { None, Grid, Pins, Bones };
     Kind kind = None;
@@ -58,6 +65,12 @@ struct Bend {
     double stiff = 1.6;       // bones: 1 = like rubber, 3 = a sharp bend
     QList<QPointF> points;
     QList<int> parents;       // bones: the joint a bone starts from (always an earlier one), -1 = the first joint
+    QList<Envelope> around;   // bones: one for each point (the bone that ends there); empty = all the same
+    // A picture that hangs on several bones of the skeleton: which one ends at each point ("" = only joins two), and the angle it had
+    // when they were connected. The angles come from those bones then (Scene::place), not from the poses of this part.
+    QStringList drivers;
+    QList<double> zero;
+    bool skin() const { return !drivers.isEmpty(); }
     bool any() const { return kind != None && !points.isEmpty() && (kind != Bones || points.size() > 1); }
 };
 
@@ -88,6 +101,16 @@ struct Pose {
 };
 
 struct Part {
+    // Bones and the base of a character are parts too, with an empty drawing, so they have poses, pins and a row in the timeline
+    // like everything else. They are never in the finished picture.
+    enum Kind { Picture, Bone, Base };
+    Kind kind = Picture;
+    QPointF tip;             // a bone goes from its turning point to here
+    bool limited = false;    // how far it turns from how it was set up, in degrees
+    double least = -180, most = 180;
+    bool fixed = false;      // stays as it is on its bone: a click on it takes the bone
+    int pulls = 0;           // so many parts above it give way when it is pulled; 0 = decided by itself, -1 = none
+    bool rested = false;     // has a pose in which it was set up
     QString id, name;
     QString parent;        // id of the part it is attached to ("" = the picture)
     QPointF anchor;        // the spot of that part it holds on to: when that part bends, it goes along
@@ -106,6 +129,10 @@ struct Part {
     QHash<QString, QList<DrawingPtr>> wardrobe; // its drawings in the outfits that aren't worn now
     QList<DrawingPtr> drawings;
     QList<Pose> poses;     // sorted, never empty
+    Pose rest;             // how it was set up in the character creator
+
+    double restAngle() const { return rested ? rest.angle : poses.isEmpty() ? 0 : poses.first().angle; }
+    double allowed(double angle) const;   // the nearest angle within its limits
 
     int drawingFrame(int frame) const { return loopTo > 0 && frame > loopTo ? loopFrom + (frame - loopFrom) % (loopTo - loopFrom + 1) : frame; }
     int lookFrame(int frame) const { return loopAll ? drawingFrame(frame) : frame; } // where its pose comes from
@@ -211,6 +238,7 @@ struct Scene {
     int indexOf(const QString& partId) const;
     int parentOf(int part) const { return parts[part].parent.isEmpty() ? -1 : indexOf(parts[part].parent); }
     QList<int> family(int part) const;            // it and everything attached to it
+    void limit(Stand* s) const;                   // every joint within its limits
     bool canAttach(int part, int to) const;       // no circles
     Stand stand(int frame, bool pins = true, bool helpers = true) const;
     void place(Stand* s) const;                   // works out the matrices again after a pose in it was changed

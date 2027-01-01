@@ -247,12 +247,17 @@ bool SoundPanel::event(QEvent* e)
 {
     const bool done = QWidget::event(e);
     if (e->type() == QEvent::LayoutRequest || e->type() == QEvent::Resize) // (the scroll area doesn't notice by itself)
-        QTimer::singleShot(0, this, [this] {
-            const int high = std::max(minimumSizeHint().height(), parentWidget() ? parentWidget()->height() : 0);
-            if (height() != high)
-                resize(width(), high);
-        });
+        QTimer::singleShot(0, this, &SoundPanel::fit);
     return done;
+}
+
+// As high as its rows need, or as the room there is
+void SoundPanel::fit()
+{
+    layout()->activate(); // (or a row that just appeared may not count yet)
+    const int high = std::max(minimumSizeHint().height(), parentWidget() ? parentWidget()->height() : 0);
+    if (height() != high)
+        resize(width(), high);
 }
 
 void SoundPanel::edit(const QString& name, const QString& key, const std::function<void(SoundTrack&, Clip&)>& change)
@@ -332,6 +337,7 @@ void SoundPanel::refresh()
         }
     }
     m_filling = false;
+    QTimer::singleShot(0, this, &SoundPanel::fit);
 }
 
 // ------------------------------------------------------------------------------------------------------------- record

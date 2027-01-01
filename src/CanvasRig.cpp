@@ -2,6 +2,7 @@
 
 #include "Canvas.h"
 
+#include "Rig.h"
 #include "Theme.h"
 
 #include <QMouseEvent>
@@ -83,6 +84,10 @@ void Canvas::pressBend(QMouseEvent* e)
         return emit say(m_doc->part() ? "This part is locked, hidden or empty." : "Click the part you want to bend first.");
     const Part& p = *m_doc->part();
     const int i = m_doc->selected();
+    if (p.kind != Part::Picture)
+        return emit say("Bones don't bend. Choose a picture, or turn this with the Pose tool.");
+    if (p.bend.skin())
+        return emit say("\"" + p.name + "\" bends with the bones of its character. Turn those with the Pose tool.");
     if (p.bend.kind == Asp::Bend::None)
         return emit say("Choose at the right how to bend it: with a grid, pins or bones.");
     bool ok = false;
@@ -167,18 +172,28 @@ bool Canvas::startPull(const QPointF& at)
     const QPointF q = view().inverted().map(at);
     int i = partAt(s, f, q, m_doc->solo);
     int j = -1;
-    if (m_doc->part() && m_doc->part()->bend.kind == Asp::Bend::Bones)
+    if (m_doc->part() && m_doc->part()->bend.kind == Asp::Bend::Bones && !m_doc->part()->bend.skin())
         j = nearJoint(at); // (may lie beside the picture)
     if (j >= 0)
         i = m_doc->selected();
+    const Stand now = s.stand(f);
+    bool ok = false;
+    if (const int b = boneNear(at); b >= 0)
+        i = b;
+    else if (i >= 0 && (s.parts[i].fixed || s.parts[i].bend.skin()))
+        if (const int on = Rig::boneAt(s, i, Bending::unmap(s.parts[i].bend, now.pose[i], now.to[i].inverted(&ok).map(q))); on >= 0)
+            i = on;
     if (i < 0)
         return false;
     m_doc->select(s.parts[i].id);
     if (!editable())
         return false;
     const Part& p = s.parts[i];
-    const Stand now = s.stand(f);
-    bool ok = false;
+    if (p.kind == Part::Bone) {
+        m_hold = Bending::isHand(s, i) ? p.pivot : p.tip;
+        begin(Pull);
+        return true;
+    }
     const QPointF in = now.to[i].inverted(&ok).map(q);
     if (!ok)
         return false;
@@ -215,7 +230,7 @@ void Canvas::dragPull(const QPointF& at)
     r.other = settings.other;
     r.keepAngle = settings.keepAngle;
     r.keep = now.to[i];
-    if (s.parts[i].bend.kind == Asp::Bend::Bones)
+    if (s.parts[i].bend.kind == Asp::Bend::Bones && s.parts[i].kind == Part::Picture)
         r.joint = m_joint;
     const QPointF held = now.to[i].map(Bending::map(s.parts[i].bend, now.pose[i], m_hold));
     const QPointF target = r.joint > 0 ? in.map(at) : held + in.map(at) - in.map(m_from);
@@ -254,10 +269,10 @@ void Canvas::drawRig(QPainter& p)
             const Part& q = m_doc->scene().parts[i];
             if (s.pose[i].pin == Asp::Pose::Free || q.hidden)
                 continue;
-            const QPointF at = (s.to[i] * view()).map(Bending::map(q.bend, s.pose[i], Bending::grip(q)));
+            const QPointF at = (s.to[i] * view()).map(Bending::map(q.bend, s.pose[i], Bending::grip(m_doc->scene(), i)));
             p.drawPixmap(QPointF(at.x() - 9, at.y() - 18), Theme::pixmap("pin", 18, QColor("#e5484d"), devicePixelRatioF()));
         }
-        if (m_tool == Reach && part && editable()) { // the limb
+        if (m_tool == Reach && part && part->kind == Part::Picture && editable()) { // the limb
             const Scene& sc = m_doc->scene();
             QPointF last = (s.to[m_doc->selected()] * view()).map(part->pivot);
             p.setBrush(Qt::NoBrush);
@@ -270,7 +285,7 @@ void Canvas::drawRig(QPainter& p)
                 dot(q, 4.5, false);
         }
     }
-    if ((m_tool != Bend && m_tool != Reach) || !part || !editable() || part->bend.kind == Asp::Bend::None)
+    if ((m_tool != Bend && m_tool != Reach) || !part || !editable() || part->bend.kind == Asp::Bend::None || part->bend.skin())
         return;
     const auto& b = part->bend;
     if (m_tool == Reach && b.kind != Asp::Bend::Bones)

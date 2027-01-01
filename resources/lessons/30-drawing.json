@@ -1,0 +1,79 @@
+{
+ "group": "Drawing",
+ "lessons": [
+  {"id": "draw", "title": "Draw and color", "minutes": 5, "scene": "blank",
+   "about": "Draw a face right in the program, with a mouse or a pen tablet.",
+   "steps": [
+    ["Start a new drawing with {menu:new-part}. You get an empty part and the brush.", "menu:new-part", "change:New Drawing"],
+    ["Draw a large circle for a head. Let the line meet where it began. With a tablet, pressing harder makes the line thicker.", "canvas", "change"],
+    ["Press ] for a larger brush and [ for a smaller one. All settings of the brush are on the right.", "panel:options", "command:brush-larger"],
+    ["Take the tool *Fill an area with color*. Its key is {keys:tool-fill}.", "tool:tool-fill", "tool:tool-fill"],
+    ["Pick a color: click one of the small squares, or anywhere in the large field.", "panel:color", "color"],
+    ["Click inside the circle.", "canvas", "change:Fill"],
+    ["Take the {tool:tool-eraser}.", "tool:tool-eraser", "tool:tool-eraser"],
+    ["Rub something out.", "canvas", "change"],
+    ["Bring it back with {keys:undo}. Every stroke is a step you can take back.", "command:undo", "undo"],
+    ["Draw eyes and a mouth if you like. For parts that should move by themselves, start a new drawing for each.", "canvas", ""]
+   ]},
+  {"id": "fill", "title": "Color an outline", "minutes": 3, "scene": "rocket",
+   "about": "Fill the areas of a line drawing, and take colors from the picture.",
+   "steps": [
+    ["Take the tool *Fill an area with color*.", "tool:tool-fill", "tool:tool-fill"],
+    ["Choose a bright color.", "panel:color", "color"],
+    ["Click the nose of the rocket.", "part:Rocket", "change:Fill"],
+    ["Lines that don't quite meet let the color run out. This list closes small gaps for you.", "control:options/Gaps in the outline", ""],
+    ["Choose another color.", "panel:color", "color"],
+    ["Click the body of the rocket.", "part:Rocket", "change:Fill"],
+    ["Hold Alt and click the nose, to draw with that color again. The tool *Pick a color from the picture* does the same.", "part:Rocket", "color"]
+   ]},
+  {"id": "frames", "title": "Draw frame by frame", "minutes": 5, "scene": "blank",
+   "about": "The classic way: a new drawing in every frame. A dot that jumps will do for a start.",
+   "steps": [
+    ["Take the {tool:tool-brush}.", "tool:tool-brush", "tool:tool-brush"],
+    ["Draw a ball near the top of the picture. It becomes a part of its own.", "canvas", "change"],
+    ["Tick *New drawing in every frame I draw in*.", "control:options/New drawing in every frame", ""],
+    ["Go to frame 2.", "frame:2", "frame:2"],
+    ["The frame before shows through in green. Draw the ball again, a little lower.", "canvas", "change"],
+    ["Go to frame 3.", "frame:3", "frame:3"],
+    ["Draw it on the ground, a bit flat.", "canvas", "change"],
+    ["The bars in green and red above the timeline show how many frames shine through. Drag their ends. This button turns it off and on.", "command:onion", ""],
+    ["Let the three frames go on: tick *Repeat frames* in the Drawings panel, and set the last number to 3.", "control:drawings/Repeat frames", "change:Repeat Frames"],
+    ["Play it.", "command:play", "playing"]
+   ]},
+  {"id": "trace", "title": "Shift and trace", "minutes": 3, "scene": "bird",
+   "about": "Lay an older drawing beside or under the new one, as with paper on a light table.",
+   "steps": [
+    ["Go to frame 2.", "frame:2", "frame:2"],
+    ["Press {keys:drawing-new} for a new, empty drawing in this frame. The bird of frame 1 shines through.", "menu:drawing-new", "change:New Drawing"],
+    ["Take the tool *Shift and trace*. Its key is {keys:tool-trace}.", "tool:tool-trace", "tool:tool-trace"],
+    ["Drag the green bird to another place. Only the copy moves, the real drawing stays.", "canvas", ""],
+    ["Take the {tool:tool-brush}.", "tool:tool-brush", "tool:tool-brush"],
+    ["Draw over the copy. Change what should be different, such as the wings.", "canvas", "change"],
+    ["Take *Shift and trace* again.", "tool:tool-trace", "tool:tool-trace"],
+    ["*Put All Back* brings the copies to their real places.", "control:options/Put All Back", ""]
+   ]},
+  {"id": "swap", "title": "Swap drawings", "minutes": 4, "scene": "bird", "files": "drawings",
+   "about": "One part can have many drawings, such as wings up and down. Let a bird flap.",
+   "steps": [
+    ["Use {menu:import-drawings}. In the window, choose *Bird 2* and *Bird 3*: click one, hold Ctrl and click the other.", "menu:import-drawings", "change:Import Drawings"],
+    ["All drawings of the bird are in the Drawings panel. Go to frame 2.", "control:drawings/Drawings of this part", "frame:2"],
+    ["Click the second drawing. It shows from this frame on.", "control:drawings/Drawings of this part", "change:Swap Drawing"],
+    ["Go to frame 3.", "frame:3", "frame:3"],
+    ["Press {keys:drawing-next} for the next drawing. {keys:drawing-prev} goes back.", "menu:drawing-next", "change:Swap Drawing"],
+    ["Tick *Repeat frames* and set the last number to 3. The bird flaps to the end of the animation.", "control:drawings/Repeat frames", "change:Repeat Frames"],
+    ["Play it.", "command:play", "playing"],
+    ["Stop it. Flapping and moving don't get in each other's way: go to the last frame, drag the bird, and set the way between the poses.", "part:Bird", ""]
+   ]},
+  {"id": "cut", "title": "Cut a picture into parts", "minutes": 4, "scene": "penguin",
+   "about": "Take the wing of a flat picture off, so that it can wave.",
+   "steps": [
+    ["This penguin is one single picture. Take the tool *Cut out*. Its key is {keys:tool-cut}.", "tool:tool-cut", "tool:tool-cut"],
+    ["Draw a line around the wing on the right side, or click corner by corner and press Enter. Stay close to the body.", "part:Penguin", "change:Cut Out Part"],
+    ["The wing is a part now. It is attached to the penguin and turns where it was cut off. Take the {tool:tool-pose}.", "tool:tool-pose", "tool:tool-pose"],
+    ["Go to frame 7.", "frame:7", "frame:7"],
+    ["Drag the tip of the wing up.", "canvas", "change:Turn|Move"],
+    ["Press {keys:choose-all} and set *To next pose* to *Start and end slowly*.", "control:pose/To the next pose", "change:Way to Next Pose"],
+    ["Play it.", "command:play", "playing"]
+   ]}
+ ]
+}

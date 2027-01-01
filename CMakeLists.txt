@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 project(AnimationStationPlus LANGUAGES CXX)
 
-set(APP_VERSION "0.6.0" CACHE STRING "Version shown in the program")
+set(APP_VERSION "0.7.0" CACHE STRING "Version shown in the program")
 option(ASP_CHECKS "Build the automatic checks" ON)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -36,7 +36,16 @@ if(WIN32)
   target_link_libraries(aspapp PUBLIC dwmapi)
 endif()
 
-add_executable(AnimationStationPlus WIN32 src/main.cpp resources/resources.qrc)
+# Everything in resources/lessons goes into the program: a new lesson needs no line anywhere.
+file(GLOB_RECURSE LESSONS CONFIGURE_DEPENDS resources/lessons/*.*)
+set(LESSON_LIST "")
+foreach(f ${LESSONS})
+  file(RELATIVE_PATH name ${CMAKE_SOURCE_DIR}/resources/lessons ${f})
+  string(APPEND LESSON_LIST "<file alias=\"${name}\">${f}</file>\n")
+endforeach()
+file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/lessons.qrc CONTENT "<RCC><qresource prefix=\"/lessons\">\n@LESSON_LIST@</qresource></RCC>\n" @ONLY)
+
+add_executable(AnimationStationPlus WIN32 src/main.cpp resources/resources.qrc ${CMAKE_BINARY_DIR}/lessons.qrc)
 target_compile_definitions(AnimationStationPlus PRIVATE ASP_VERSION="${APP_VERSION}")
 target_link_libraries(AnimationStationPlus PRIVATE aspapp)
 if(WIN32)
@@ -46,6 +55,7 @@ endif()
 
 if(ASP_CHECKS)
   file(GLOB CHECKS CONFIGURE_DEPENDS tests/*.cpp tests/*.h)
-  add_executable(aspcheck ${CHECKS} resources/resources.qrc)
+  add_executable(aspcheck ${CHECKS} resources/resources.qrc ${CMAKE_BINARY_DIR}/lessons.qrc)
+  target_compile_definitions(aspcheck PRIVATE ASP_SOURCE="${CMAKE_SOURCE_DIR}")
   target_link_libraries(aspcheck PRIVATE aspapp)
 endif()

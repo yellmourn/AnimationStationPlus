@@ -70,6 +70,16 @@ const QHash<QString, QString>& paths()
         {"reach", "M4 4l7 6-1 8 8 2M4 4h.01M11 10a1.500 1.500 0 1 0 .01 0M18 18a2 2 0 1 0 .01 0"},
         {"grid", "M4 4h16v16H4zM4 12h16M12 4v16"},
         {"bones", "M6 5a2 2 0 1 0 .01 0M12 12a2 2 0 1 0 .01 0M18 17a2 2 0 1 0 .01 0M7.500 8.500l3 4M13.500 15l3 3"},
+        {"bone", "M7.500 5a2 2 0 0 0-3 2.500 2 2 0 0 0 1.500 3c.8 0 1.300-.3 2-.3l6 6c0 .7-.3 1.200-.3 2a2 2 0 0 0 3.500.8 2 2 0 0 0 1.800-3.500c-.8 0-1.300.3-2 .3l-6-6c0-.7.3-1.200.3-2A2 2 0 0 0 7.500 5z"},
+        {"joint", "M4 20l5-5M15 9l5-5M12 9a3 3 0 1 0 .01 0"},
+        {"weights", "M12 4v16M12 4c-5 2-7 5-7 8s2 6 7 8M12 7c3 1 4 3 4 5s-1 4-4 5"},
+        {"tree", "M10 3h5v4h-5zM3 17h5v4H3zM16 17h5v4h-5zM12.500 7v5M5.500 17v-5h13v5"},
+        {"base", "M12 4v10M8 10l4 4 4-4M12 15a8 3 0 1 0 .01 0"},
+        {"mirror", "M12 3v18M9 7L3 17h6zM15 7l6 10h-6z"},
+        {"try", "M4 20c6 0 5-9 9-11M13 9a2 2 0 1 0 .01 0M15 5l3-2M17 8h4M16 12l3 2"},
+        {"file-in", "M6 3h8l4 4v14H6zM12 9v7M9 13l3 3 3-3"},
+        {"up", "M6 15l6-6 6 6"},
+        {"down", "M6 9l6 6 6-6"},
         {"pin", "M12 21v-7M8 14h8l-2-4V5h1V3H9v2h1v5z"},
         {"link", "M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"},
         {"page", "M6 3h8l4 4v14H6zM14 3v4h4M12 11v6M9 14h6"},
@@ -82,6 +92,12 @@ const QHash<QString, QString>& paths()
         {"walk", "M13 3.500a1.500 1.500 0 1 0 .01 0M12.500 8l-1 6 4 3 1 4M11.500 14L9 17l-3 3M12.500 8L8 10v3M12.500 8l2 3 3 1"},
         {"person", "M12 3a3.500 3.500 0 1 0 .01 0M5 21c0-6 2-9 7-9s7 3 7 9"},
         {"mouth", "M3 12c4-5 7-4 9-3 2-1 5-2 9 3-3 5-6 6-9 6s-6-1-9-6zM5 12h14"},
+        {"home", "M4 11l8-7 8 7M6 9.500V20h12V9.500M10 20v-6h4v6"},
+        {"lessons", "M2 9l10-5 10 5-10 5zM6 11.500V17c3 2.500 9 2.500 12 0v-5.500M22 9v6"},
+        {"back", "M11 5l-7 7 7 7M4 12h16"},
+        {"tiles", "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"},
+        {"rows", "M4 6h.01M9 6h11M4 12h.01M9 12h11M4 18h.01M9 18h11"},
+        {"order", "M7 4v16M3.500 16L7 20l3.500-4M17 20V4M13.500 8L17 4l3.500 4"},
         {"close", "M7 7l10 10M17 7L7 17"},
     };
     return p;
@@ -141,7 +157,11 @@ QTabBar::tab:selected { background: @panel; color: @text; border-top-color: @acc
 #header { background: @header; }
 #tab { background: @panel; border-top: 2px solid @accent; }
 QLabel[muted="true"] { color: @muted; }
-QTextBrowser, QListWidget { background: @field; color: @text; border: 1px solid @grid; }
+QTextBrowser, QListWidget, QTreeWidget { background: @field; color: @text; border: 1px solid @grid; }
+QListWidget::item:selected, QTreeWidget::item:selected { background: @accentSoft; color: @text; }
+QTreeWidget::branch:selected { background: @accentSoft; }
+QListWidget::indicator { width: 13px; height: 13px; border: 1px solid @muted; border-radius: 3px; background: @field; }
+QListWidget::indicator:checked { background: @accent; border-color: @accent; image: url(:/ui/check-@mode.svg); }
 )";
     const QHash<QString, QColor> map{{"@header", k.header}, {"@panel", k.panel}, {"@line", k.line}, {"@text", k.text}, {"@muted", k.muted},
                                      {"@field", k.field}, {"@grid", k.grid}, {"@onAccent", k.onAccent}};

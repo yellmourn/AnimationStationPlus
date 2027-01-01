@@ -1,0 +1,75 @@
+{
+ "group": "Figures and joints",
+ "lessons": [
+  {"id": "attach", "title": "Put a figure together", "minutes": 5, "scene": "robot",
+   "about": "Attach an arm to a robot, and a hand to the arm, so they move together.",
+   "steps": [
+    ["The head, legs and left arm of this robot belong together already. Its other arm doesn't. Drag the name *Arm* in the timeline onto the name *Body*, until the whole row lights up.", "row:Arm", "change:Attach Part"],
+    ["Now the hand: drag *Hand* onto *Arm*.", "row:Hand", "change:Attach Part"],
+    ["An arm turns around the shoulder. Click the arm in the timeline and take the {tool:tool-pivot}.", "tool:tool-pivot", "tool:tool-pivot"],
+    ["Drag the cross to the end of the arm that touches the body.", "part:Arm", "change:Move Turning Point"],
+    ["Take the {tool:tool-pose}.", "tool:tool-pose", "tool:tool-pose"],
+    ["Drag the arm near the body. It turns around the shoulder, and the hand comes along.", "part:Arm", "change:Turn"],
+    ["Drag the body. Everything comes along.", "part:Body", "change:Move"]
+   ]},
+  {"id": "layers", "title": "Open a layered picture", "minutes": 4, "scene": "blank", "files": "layers",
+   "about": "Files from Photoshop, Krita and others can have layers. Every layer becomes a part.",
+   "steps": [
+    ["Press *Import Picture* and open *Robot*. In the next window, *Make it fit the size of this animation* is a good idea. Press *Import*.", "command:import", "change:Import Layers"],
+    ["Every layer has a row now. The layer group Eyes became one part with two drawings. Click *Eyes* in the timeline.", "row:Eyes", "select:Eyes"],
+    ["Press {keys:drawing-next}. The robot closes its eyes.", "panel:drawings", "change:Swap Drawing"],
+    ["Attach the eyes to the head: drag *Eyes* onto *Head*.", "row:Eyes", "change:Attach Part"],
+    ["Go on like this with the other parts, then move each turning point to its joint. The lesson *Put a figure together* shows how.", "timeline", ""]
+   ]},
+  {"id": "pull", "title": "Pull a hand, pin a foot", "minutes": 4, "scene": "character-quiet",
+   "about": "Pull a hand and the arm follows. Pin the feet to the ground and the knees bend.",
+   "steps": [
+    ["Take the {tool:tool-reach}.", "tool:tool-reach", "tool:tool-reach"],
+    ["Drag the hand on the right side up. The elbow bends by itself.", "part:Right hand", "change:Pull Limb"],
+    ["Does the elbow bend the wrong way? Tick *Bend to the other side* and pull again.", "control:options/Bend to the other side", ""],
+    ["Click the foot on the left side.", "part:Left foot", "select:Left foot"],
+    ["Press {keys:pin} to pin it to the ground. A red pin shows it.", "menu:pin", "change:Pin"],
+    ["Click the other foot.", "part:Right foot", "select:Right foot"],
+    ["Pin that one too.", "menu:pin", "change:Pin"],
+    ["A pin holds from its frame on. Go to frame 10.", "frame:10", "frame:10"],
+    ["Take the {tool:tool-pose}.", "tool:tool-pose", "tool:tool-pose"],
+    ["Drag the body down a little. The feet stay, and the knees bend.", "part:Body", "change:Move"]
+   ]},
+  {"id": "bones", "title": "Bend with bones", "minutes": 4, "scene": "cat",
+   "about": "Give a cat's tail some bones and let it swish. The same works for arms in one piece.",
+   "steps": [
+    ["Click the tail.", "part:Tail", "select:Tail"],
+    ["Take the {tool:tool-bend}.", "tool:tool-bend", "tool:tool-bend"],
+    ["Press *Bones: click joints onto the picture*.", "control:options/Bones", "change:Bend"],
+    ["Click the tail close to the body. That is the first joint.", "part:Tail", "change:Add Joint"],
+    ["Click its middle.", "part:Tail", "change:Add Joint"],
+    ["Click its tip.", "part:Tail", "change:Add Joint"],
+    ["Untick *Set up: place and move joints*. From now on you bend it.", "control:options/Set up", ""],
+    ["Go to frame 12.", "frame:12", "frame:12"],
+    ["Drag the last joint up.", "part:Tail", "change:Bend"],
+    ["This slider goes from soft like rubber to sharp like an elbow.", "control:options/Soft or sharp bend", "change:Soft or Sharp Bend"],
+    ["Press {keys:choose-all} and set *To next pose* to *Start and end slowly*. Then play it.", "control:pose/To the next pose", "change:Way to Next Pose"]
+   ]},
+  {"id": "pins", "title": "Bend with pins", "minutes": 3, "scene": "seaweed",
+   "about": "For hair, clothes and plants: some pins hold, others pull.",
+   "steps": [
+    ["Click the seaweed and take the {tool:tool-bend}.", "tool:tool-bend", "tool:tool-bend"],
+    ["Press *Pins: hold some spots, drag others*.", "control:options/Pins", "change:Bend"],
+    ["Click the lower end to put a pin there. It holds the plant to the ground.", "part:Seaweed", "change:Add Pin"],
+    ["Click the upper end for another pin.", "part:Seaweed", "change:Add Pin"],
+    ["Go to frame 12.", "frame:12", "frame:12"],
+    ["Drag the upper pin to the side.", "part:Seaweed", "change:Bend"],
+    ["Add a pin in the middle and pull it the other way. A click with the right button takes a pin out.", "part:Seaweed", ""]
+   ]},
+  {"id": "grid", "title": "Bend with a grid", "minutes": 3, "scene": "flag",
+   "about": "Pull a picture into any shape. Good for flags and faces, and for squashing.",
+   "steps": [
+    ["Take the {tool:tool-bend}.", "tool:tool-bend", "tool:tool-bend"],
+    ["Press *Grid: pull the picture into shape*.", "control:options/Grid", "change:Bend"],
+    ["Go to frame 12.", "frame:12", "frame:12"],
+    ["Drag the point in the middle of the upper edge. The flag follows softly.", "part:Flag", "change:Bend"],
+    ["Pull a few more points until it looks like wind.", "part:Flag", "change:Bend"],
+    ["*Straight Here* takes the bend out in this frame. *Stop Bending* takes it out everywhere.", "control:options/Straight Here", "change:Straighten"]
+   ]}
+ ]
+}

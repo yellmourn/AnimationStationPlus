@@ -34,6 +34,7 @@ public:
 
 protected:
     bool event(QEvent* e) override;
+    void fit();
 
 public:
     // Used by the buttons, and by the checks

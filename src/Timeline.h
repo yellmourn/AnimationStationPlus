@@ -22,6 +22,7 @@ public:
     void setFrameWidth(int px);
     int frameWidth() const { return m_fw; }
     void renamePart(int part);
+    void fold(const QString& base, bool on);
     QSize sizeHint() const override { return {900, 300}; }
     QSize minimumSizeHint() const override { return {500, 110}; }
     // For the checks: where things are.
@@ -81,12 +82,14 @@ private:
     QLineEdit* m_edit = nullptr;
     QList<Row> m_rows;
     QSet<QString> m_open;
+    QSet<QString> m_folded; // characters of which only the base and what is selected show
     int m_fw = 22, m_before = 4, m_after = 2;
     bool m_onion = true;
     Drag m_drag = None;
     bool m_moved = false;
     QPoint m_from;
-    int m_fromFrame = 0, m_dropAt = -1, m_dropOn = -1;
+    int m_fromFrame = 0, m_shiftAt = 0, // m_shiftAt = the frame where Shift and the mouse went down together
+        m_dropAt = -1, m_dropOn = -1;
     QString m_part; // or the clip or board that is dragged
     Asp::Project m_start;
 };
