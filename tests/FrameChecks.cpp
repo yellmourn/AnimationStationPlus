@@ -47,7 +47,7 @@ void frame(const QString& dir, const QString& shots)
 
     auto w = std::make_unique<MainWindow>(dir + "/FrameRecovery");
     w->setWindowState(Qt::WindowNoState);
-    w->setGeometry(40, 50, 960, 620);
+    w->setGeometry(40, 50, 960, 650);
     w->show();
     wait(200);
     TopBar* top = w->topBar();
@@ -101,7 +101,8 @@ void frame(const QString& dir, const QString& shots)
     CHECK(GetWindowLongPtrW(h, GWL_STYLE) & WS_THICKFRAME);
 #endif
     const QRect before = w->geometry();
-    CHECK(before == QRect(40, 50, 960, 620));
+    CHECK(before == QRect(40, 50, 960, 650));
+    std::printf("smallest height %d\n", w->minimumSizeHint().height());
     most->click();
     wait(400);
     CHECK(w->isMaximized() && most->toolTip() == "Restore");
