@@ -155,6 +155,7 @@ MainWindow::MainWindow(const QString& recoveryRoot) : m_doc(new Document(this)),
         m_canvas->settings.detail = s.value("brush/detail", 2).toInt();
     }
     m_top = new TopBar(this);
+    m_top->takeFrame();
     makeActions();
     makeToolBar();
     makePanels();

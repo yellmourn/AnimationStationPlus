@@ -17,6 +17,9 @@ class TopBar : public QWidget
 public:
     explicit TopBar(QMainWindow* window); // becomes its menu widget
     static bool slim();
+    // Once the window passes its messages to nativeEvent, and before it gets its size: otherwise Qt goes on counting the title
+    // bar, and the window comes back a little taller after every start.
+    void takeFrame();
 
     QMenuBar* menus() const { return m_menus; }
     void showTitle();                         // from the title of the window

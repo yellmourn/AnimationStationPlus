@@ -109,12 +109,18 @@ TopBar::TopBar(QMainWindow* window) : QWidget(window), m_window(window), m_menus
     connect(button(CaptionButton::Close), &QToolButton::clicked, window, &QWidget::close);
     connect(window, &QWidget::windowTitleChanged, this, &TopBar::showTitle);
     window->installEventFilter(this);
+}
+
+void TopBar::takeFrame()
+{
+    if (!slim())
+        return;
 #ifdef Q_OS_WIN
     // Windows has to ask again how large the frame is (see nativeEvent)
-    SetWindowPos(reinterpret_cast<HWND>(window->winId()), nullptr, 0, 0, 0, 0,
+    SetWindowPos(reinterpret_cast<HWND>(m_window->winId()), nullptr, 0, 0, 0, 0,
                  SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 #else
-    window->setWindowFlag(Qt::FramelessWindowHint);
+    m_window->setWindowFlag(Qt::FramelessWindowHint);
 #endif
 }
 
