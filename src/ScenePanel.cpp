@@ -403,6 +403,12 @@ ScenePanel::ScenePanel(Document* doc, const std::function<QAction*(const QString
     rebuild();
 }
 
+QSize ScenePanel::minimumSizeHint() const
+{
+    const QSize s = layout()->minimumSize();
+    return {s.width(), std::max(s.height(), layout()->totalHeightForWidth(std::max(width(), s.width())))};
+}
+
 bool ScenePanel::event(QEvent* e)
 {
     const bool done = QWidget::event(e);

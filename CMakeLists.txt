@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 project(AnimationStationPlus LANGUAGES CXX)
 
-set(APP_VERSION "0.6.0" CACHE STRING "Version shown in the program")
+set(APP_VERSION "0.8.0" CACHE STRING "Version shown in the program")
 option(ASP_CHECKS "Build the automatic checks" ON)
 
 set(CMAKE_CXX_STANDARD 17)

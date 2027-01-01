@@ -253,6 +253,14 @@ void CharacterCreator::showEvent(QShowEvent* e)
     }
 }
 
+QString CharacterCreator::toolName() const
+{
+    for (auto it = m_actions.cbegin(); it != m_actions.cend(); ++it)
+        if (it.key().startsWith("tool-") && it.value()->isChecked())
+            return it.key();
+    return {};
+}
+
 int CharacterCreator::base() const
 {
     const Scene& s = m_doc->scene();
@@ -815,6 +823,7 @@ void CharacterCreator::setTrying(bool on)
     say({});
     refresh();
     m_canvas->refresh();
+    emit trying(on);
 }
 
 // ------------------------------------------------------------------------------------------------------- what is shown

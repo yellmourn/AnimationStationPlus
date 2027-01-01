@@ -69,7 +69,7 @@ double measuredOne(const Drawing& d, const QLineF& l, double spare)
     if (all.size() < 4)
         return spare;
     std::sort(all.begin(), all.end());
-    return std::max(4.0, all[all.size() * 2 / 5]);
+    return std::max(4.0, all[all.size() / 5]);
 }
 // Each side of every bone: how far the picture goes there. The middle one of all of them counts, so a wide hand or a body next to it does no harm.
 double measured(const Drawing& d, const QList<QLineF>& bones)
@@ -352,7 +352,7 @@ void connect(Scene* s, int picture, const QList<int>& chosen, int frame)
         grow(top, 0);
     }
     const double w = measured(*s->parts[picture].drawings.value(st.pose[picture].drawing, s->parts[picture].drawings.first()), lines);
-    // A whole figure: every bone gets its own width, and the thin ones let go of what lies farther away (an arm doesn't take the hair along)
+    // A whole figure: every bone gets its own width
     const bool figure = lines.size() > 5;
     QList<double> wide;
     double widest = w;
@@ -363,9 +363,8 @@ void connect(Scene* s, int picture, const QList<int>& chosen, int frame)
     }
     for (int k = 0; k < b.points.size(); ++k) {
         Envelope e;
-        e.only = figure && wide[k] < widest * 0.6;
-        e.left[0] = e.left[1] = e.right[0] = e.right[1] = e.only ? wide[k] * 1.5 : wide[k];
-        if (e.only && !b.parents.contains(k)) { // the last one of an arm: the hand beyond its end belongs to it
+        e.left[0] = e.left[1] = e.right[0] = e.right[1] = wide[k];
+        if (figure && wide[k] < widest * 0.6 && !b.parents.contains(k)) { // the last one of an arm: the hand beyond its end belongs to it
             const QLineF l(b.points[b.parents[k]], b.points[k]);
             const QPointF u = (l.p2() - l.p1()) / std::max(1e-6, l.length());
             double run = 0;
@@ -439,7 +438,7 @@ int boneAt(const Scene& s, int i, const QPointF& rest)
         const int up = s.parentOf(i);
         return up >= 0 && s.parts[up].kind == Part::Bone ? up : -1;
     }
-    const QList<double> w = Bending::shares(p.bend, rest);
+    const QList<double> w = Bending::shares(p.bend, rest, Bending::ways(*p.drawings.first(), p.bend).get());
     int best = int(std::max_element(w.begin(), w.end()) - w.begin());
     while (best > 0 && p.bend.drivers[best].isEmpty())
         best = p.bend.parents[best];

@@ -13,6 +13,7 @@ public:
     explicit PartTree(Document* doc, QWidget* parent = nullptr);
     QTreeWidgetItem* itemOf(const QString& part) const;
     void rename(const QString& part);
+    QRect rowOf(const QString& name); // in the viewport; scrolls there
 
 signals:
     void dropped(const QString& part, const QString& onto, bool add); // add: Ctrl was held

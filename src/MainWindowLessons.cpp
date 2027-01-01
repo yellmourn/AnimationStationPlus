@@ -1,10 +1,13 @@
 // Help > Lessons: what the lessons can see of the window and point at.
 #include "MainWindow.h"
 
+#include "CharacterCreator.h"
 #include "Lessons.h"
 #include "LessonCoach.h"
 #include "LessonsDialog.h"
+#include "PartTree.h"
 #include "ProjectFile.h"
+#include "Rig.h"
 #include "ScenePanel.h"
 #include "Timeline.h"
 
@@ -105,10 +108,12 @@ QDockWidget* MainWindow::panel(const QString& id) const
 QRect MainWindow::spotRect(const QString& spot) const
 {
     const QString kind = spot.section(':', 0, 0), what = spot.section(':', 1);
-    const Scene& s = m_doc->scene();
+    Document* const doc = m_creator ? m_creator->document() : m_doc; // (it is on top of everything while it is open)
+    Canvas* const canvas = m_creator ? m_creator->canvas() : m_canvas;
+    const Scene& s = doc->scene();
     auto part = [&] {
         for (int i = 0; i < s.parts.size(); ++i)
-            if (s.parts[i].name == what)
+            if (s.parts[i].name == what && (kind != "part" || s.parts[i].kind == Part::Picture)) // (a bone and its picture often share a name)
                 return i;
         return -1;
     };
@@ -120,7 +125,13 @@ QRect MainWindow::spotRect(const QString& spot) const
         return {menuBar()->mapToGlobal(r.topLeft()), r.size()};
     };
     if (kind == "canvas")
-        return onScreen(m_canvas);
+        return onScreen(canvas);
+    if (kind == "aside") { // where the card of a lesson can go without covering the picture
+        if (!m_creator || !canvas->isVisible())
+            return {};
+        const QPoint corner = canvas->mapToGlobal(QPoint(0, canvas->height()));
+        return QRect(QPoint(m_creator->mapToGlobal(QPoint(6, 0)).x(), m_creator->mapToGlobal(QPoint()).y()), QPoint(corner.x(), corner.y()));
+    }
     if (kind == "tools")
         return onScreen(m_toolColumn);
     if (kind == "timeline" || (kind == "panel" && what == "timeline"))
@@ -135,16 +146,20 @@ QRect MainWindow::spotRect(const QString& spot) const
     }
     if (kind == "control") {
         const QString in = what.section('/', 0, 0);
-        return onScreen(controlIn(in == "top" ? findChild<QWidget*>("main-bar") : panel(in), what.section('/', 1)));
+        return onScreen(controlIn(in == "creator" ? static_cast<QWidget*>(m_creator) : in == "top" ? findChild<QWidget*>("main-bar") : panel(in), what.section('/', 1)));
     }
     if (kind == "part") {
         const int i = part();
-        if (i < 0 || !s.parts[i].visible(m_doc->frame()) || onScreen(m_canvas).isEmpty())
+        if (i < 0 || !s.parts[i].visible(doc->frame()) || onScreen(canvas).isEmpty())
             return {};
-        const Stand stand = s.stand(m_doc->frame());
-        const QRectF r = (stand.to[i] * m_canvas->view()).mapRect(QRectF(s.parts[i].drawing(m_doc->frame())->rect()));
-        const QRect seen = r.toAlignedRect() & m_canvas->rect();
-        return seen.isEmpty() ? QRect() : QRect(m_canvas->mapToGlobal(seen.topLeft()), seen.size());
+        const Stand stand = s.stand(doc->frame());
+        const QRectF r = (stand.to[i] * canvas->view()).mapRect(QRectF(s.parts[i].drawing(doc->frame())->rect()));
+        const QRect seen = r.toAlignedRect() & canvas->rect();
+        return seen.isEmpty() ? QRect() : QRect(canvas->mapToGlobal(seen.topLeft()), seen.size());
+    }
+    if (kind == "row" && m_creator) {
+        const QRect r = m_creator->tree()->rowOf(what);
+        return r.isEmpty() ? QRect() : QRect(m_creator->tree()->viewport()->mapToGlobal(r.topLeft()), r.size());
     }
     if (kind == "item") { // closed branches: the whole list
         const QString id = what == "Camera" ? QString(Document::kCamera) : part() >= 0 ? s.parts[part()].id : QString();
@@ -170,6 +185,8 @@ QRect MainWindow::spotRect(const QString& spot) const
             size = {m_timeline->width() - 24, 25};
         }
         const QRect seen = QRect(at, size) & m_timeline->rect();
+        if (kind == "frame" && seen.isEmpty()) // further on than what the timeline shows: it can be typed
+            return spotRect("control:top/Frame");
         return onScreen(m_timeline).isEmpty() || seen.isEmpty() ? QRect() : QRect(m_timeline->mapToGlobal(seen.topLeft()), seen.size());
     }
     return {};
@@ -180,15 +197,18 @@ LessonCoach::Host MainWindow::lessonHost()
     LessonCoach::Host h;
     h.state = [this] {
         LessonCoach::State s;
-        s.change = m_doc->stateId();
-        s.step = m_doc->undoName();
-        s.redo = !m_doc->redoName().isEmpty();
+        const Document* doc = m_creator ? m_creator->document() : m_doc;
+        s.change = doc->stateId();
+        s.step = doc->undoName();
+        s.redo = !doc->redoName().isEmpty();
         s.range = m_doc->rangeFrom() > 0;
         s.playing = m_play.isActive();
         s.frame = m_doc->frame();
-        s.tool = m_tools->checkedAction() ? m_tools->checkedAction()->objectName() : QString();
-        s.part = m_doc->part() ? m_doc->part()->name : QString();
-        s.clip = m_doc->clip();
+        s.tool = m_creator ? m_creator->toolName() : m_tools->checkedAction() ? m_tools->checkedAction()->objectName() : QString();
+        s.part = doc->part() ? doc->part()->name : QString();
+        int row = 0, clip = 0;
+        if (m_doc->scene().findClip(m_doc->clip(), &row, &clip))
+            s.clip = m_doc->scene().sounds[row].name;
         s.zoom = m_canvas->zoom();
         s.pan = m_canvas->view().map(QPointF());
         s.color = m_canvas->settings.color;
@@ -217,8 +237,9 @@ LessonCoach::Host MainWindow::lessonHost()
             return;
         d->show();
         d->raise();
-        if (auto* area = qobject_cast<QScrollArea*>(d->widget()); area && to)
-            QTimer::singleShot(0, to, [area, to] { area->ensureWidgetVisible(to, 20, 20); });
+        for (QWidget* w = to ? to->parentWidget() : nullptr; w && w != d; w = w->parentWidget())
+            if (auto* area = qobject_cast<QScrollArea*>(w))
+                QTimer::singleShot(0, to, [area, to] { area->ensureWidgetVisible(to, 20, 20); });
     };
     h.show = [this](const QString& spot) {
         const QString what = spot.section(':', 1);

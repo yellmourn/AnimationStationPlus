@@ -1,0 +1,43 @@
+{
+ "group": "Character Creator",
+ "lessons": [
+  {"id": "creator", "title": "Give a character bones", "minutes": 6, "scene": "character-quiet",
+   "about": "See the tree of a character, give it a skeleton, and pull a hand so that the whole arm follows.",
+   "steps": [
+    ["This character is made of many pictures that hang on each other. Click its head in the picture.", "part:Head", "select:Head"],
+    ["Open the Character Creator with {menu:creator}, or press {keys:creator}.", "menu:creator", "event:creator"],
+    ["This is its tree. The character itself is at the bottom of everything, and its parts are the branches. Click a few of them to see what they are.", "control:creator/Parts of the character", ""],
+    ["Press *Bones from the Parts*. Every joint becomes a bone, and the pictures hang on the bones from now on.", "control:creator/Bones from the Parts", "change:Bones from the Parts"],
+    ["Press *Try It*. Now you can move the character without changing how it is put together.", "control:creator/Try It", "event:trying"],
+    ["Drag a hand. The upper arm and the forearm come along by themselves.", "part:Right hand", "change:Pull Limb"],
+    ["Pull the hand far away from the body. The arm gets straight and then stops: a bone never gets longer.", "part:Right hand", "change:Pull Limb"],
+    ["Press *Stop Trying*. Everything goes back to where it was.", "control:creator/Stop Trying", "event:tried"],
+    ["Press *Done*. The character in your animation has the bones now.", "control:creator/Done", "change:Character Creator"],
+    ["Go to frame 24.", "frame:24", "frame:24"],
+    ["Drag a hand here too. This time it makes a pose, like everything you move in your animation.", "part:Right hand", "change:Pull Limb"],
+    ["Now move the whole character: drag the small ring at its feet.", "canvas", "change:Move"],
+    ["Turn only one branch: drag the middle of the bone in an upper arm. Everything below it goes along.", "canvas", "change:Turn"],
+    ["The timeline has one row for the character, with an arrow in front of its name. Click the arrow to fold away all its parts.", "timeline", ""],
+    ["Want to use this character in another project? {menu:character-save} keeps it in a file, and {menu:character-open} brings it in there.", "menu:character-save", ""]
+   ]},
+  {"id": "creator-picture", "title": "Bend a single picture with bones", "minutes": 7, "scene": "blank", "files": "character",
+   "about": "Start with one flat picture of a diver, lay a skeleton on it, and let the picture bend with the bones.",
+   "steps": [
+    ["Open the Character Creator with {menu:creator}. It asks for a name first: type one and press *Next*.", "menu:creator", "event:creator"],
+    ["Press *Add Pictures* and pick *Diver* from our practice files.", "control:creator/Add Pictures", "change:Add Picture|Add Pictures"],
+    ["Press *Ready Skeleton* and choose *Person, from the front*.", "control:creator/Ready Skeleton", "change:Ready Skeleton"],
+    ["The joints have to sit where the diver bends. Drag the white dots onto the elbows and the wrists, then look at the other ones.", "canvas", "change:Move Joint"],
+    ["Press *Connect Pictures*. The program works out which bone moves which spot of the picture.", "control:creator/Connect Pictures", "change:Connect Pictures"],
+    ["Press *Try It*.", "control:creator/Try It", "event:trying"],
+    ["Drag a hand, and see how the arm of the picture bends.", "canvas", "change:Pull Limb"],
+    ["Press *Stop Trying*.", "control:creator/Stop Trying", "event:tried"],
+    ["Now take *Weights*. Red goes all the way with the chosen bone, blue stays where it is.", "control:creator/Weights", "tool:tool-weights"],
+    ["Drag one of the dots on the red outline. Each side can be wider or narrower, and that decides how much of the picture goes along.", "canvas", "change:Weights"],
+    ["Take *Move Joints*. You can also set how far a bone turns.", "control:creator/Move Joints", "tool:tool-joint"],
+    ["Click *Right forearm* in the tree.", "row:Right forearm", "select:Right forearm"],
+    ["Under *Only turns so far*, change the second number to 20. This elbow bends only one way then, like a real one. You can also drag the ends of the orange arc.", "control:creator/Most", "change:Limits"],
+    ["Press *Done*, and the diver is ready for your animation.", "control:creator/Done", "change:Character Creator"],
+    ["Good to know: a drawing with its arms a little away from the body bends best. And after drawing or moving bones for one arm, *Copy to the Other Side* makes the other one for you.", "", ""]
+   ]}
+ ]
+}

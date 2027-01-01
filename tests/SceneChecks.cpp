@@ -312,6 +312,35 @@ static void panel(const QString& dir, const QString& shots)
         shoot(QString("8-%1").arg(size.width()));
     }
 
+    // At every width the panel finds its height and stays at it (it once went back and forth forever)
+    struct Count : QObject {
+        int n = 0;
+        bool eventFilter(QObject*, QEvent* e) override
+        {
+            n += e->type() == QEvent::Resize;
+            return false;
+        }
+    } count;
+    d->select(d->scene().parts.last().id);
+    QWidget* area = list->parentWidget()->parentWidget();
+    auto* dock = w.findChild<QDockWidget*>("scene");
+    dock->setFloating(true);
+    list->installEventFilter(&count);
+    int most = 0;
+    for (int high : {300, 700})
+        for (int wide = 190; wide <= 420; wide += 6) {
+            dock->resize(wide, high);
+            wait(3);
+            count.n = 0;
+            wait(8);
+            most = std::max(most, count.n);
+        }
+    if (most > 4)
+        std::printf("  resized %d times, area %d\n", most, area->width());
+    CHECK(most <= 4);
+    list->removeEventFilter(&count);
+    dock->setFloating(false);
+
     // A background from pictures
     QStringList files;
     for (const auto& [name, size, color] : {std::tuple{"bush", QSize(300, 200), QColor(Qt::darkGreen)}, {"hills", QSize(1600, 400), QColor(Qt::green)}, {"sky", QSize(1280, 720), QColor(Qt::cyan)}}) {

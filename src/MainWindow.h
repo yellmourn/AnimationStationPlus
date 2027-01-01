@@ -7,11 +7,13 @@
 
 #include <QElapsedTimer>
 #include <QMainWindow>
+#include <QPointer>
 #include <QTimer>
 
 #include <functional>
 #include <memory>
 
+class CharacterCreator;
 class QActionGroup;
 class QComboBox;
 class QDockWidget;
@@ -70,6 +72,7 @@ public:
     void showLessons();                   // MainWindowLessons.cpp
     bool startLesson(const QString& id);  // false = the person wants to keep what is open
     LessonCoach* coach() const { return m_coach; }
+    CharacterCreator* creator() const { return m_creator; } // while it is open
     QRect spotRect(const QString& spot) const; // where a step of a lesson points at, on the screen; empty = not there now
     void happened(const QString& what);   // something a lesson can wait for that leaves no undo step: "event:saved"
 
@@ -184,6 +187,7 @@ private:
     int m_storedState = -1;
 
     LessonCoach* m_coach = nullptr;
+    CharacterCreator* m_creator = nullptr;
     QWidget* m_toolColumn = nullptr;
     QHash<QString, int> m_happened;
     QHash<QString, QVariant> m_lessonDirs;
