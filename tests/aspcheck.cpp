@@ -1,6 +1,7 @@
 // Automatic checks: saving, undo, posing, GIF and video, and the window driven by a pretend mouse.
 //   aspcheck [folder for pictures]
 
+#include "Check.h"
 #include "Bend.h"
 #include "Paint.h"
 #include "Psd.h"
@@ -42,9 +43,8 @@
 
 using namespace Asp;
 
-static int g_bad = 0, g_good = 0;
-#define CHECK(x) check((x), #x, __LINE__)
-static void check(bool ok, const char* what, int line)
+int g_bad = 0, g_good = 0;
+void check(bool ok, const char* what, int line)
 {
     ok ? ++g_good : ++g_bad;
     if (!ok) {
@@ -52,7 +52,7 @@ static void check(bool ok, const char* what, int line)
         std::fflush(stdout);
     }
 }
-static bool near(QPointF a, QPointF b, double by = 0.01) { return std::hypot(a.x() - b.x(), a.y() - b.y()) <= by; }
+bool near(QPointF a, QPointF b, double by) { return std::hypot(a.x() - b.x(), a.y() - b.y()) <= by; }
 static bool alike(QRgb a, QRgb b, int by = 6)
 {
     return std::abs(qRed(a) - qRed(b)) <= by && std::abs(qGreen(a) - qGreen(b)) <= by && std::abs(qBlue(a) - qBlue(b)) <= by && std::abs(qAlpha(a) - qAlpha(b)) <= by;
@@ -337,20 +337,20 @@ static void video(const QString& dir)
     CHECK(!Video::writeMp4(file, 12, p.rate, out, 1, [&](int i) { return i > 3 ? QImage() : frame(i); }, &why) && QFileInfo(file).size() == size);
 }
 
-static void mouse(QWidget* w, QEvent::Type t, QPointF at, Qt::MouseButton b = Qt::LeftButton, Qt::KeyboardModifiers m = {})
+void mouse(QWidget* w, QEvent::Type t, QPointF at, Qt::MouseButton b, Qt::KeyboardModifiers m)
 {
     const Qt::MouseButtons down = t == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::MouseButtons(b);
     QMouseEvent e(t, at, w->mapToGlobal(at), t == QEvent::MouseMove ? Qt::NoButton : b, down, m);
     QApplication::sendEvent(w, &e);
 }
-static void drag(QWidget* w, QPointF from, QPointF to, Qt::KeyboardModifiers m = {})
+void drag(QWidget* w, QPointF from, QPointF to, Qt::KeyboardModifiers m)
 {
     mouse(w, QEvent::MouseButtonPress, from, Qt::LeftButton, m);
     for (int i = 1; i <= 8; ++i)
         mouse(w, QEvent::MouseMove, from + (to - from) * i / 8, Qt::LeftButton, m);
     mouse(w, QEvent::MouseButtonRelease, to, Qt::LeftButton, m);
 }
-static void wait(int ms)
+void wait(int ms)
 {
     QElapsedTimer t;
     t.start();
@@ -1433,6 +1433,8 @@ int main(int argc, char** argv)
     run("painting", painting);
     run("rig", rig);
     run("layered", layered);
+    run("sound", [&] { sound(dir.path(), shots); });
+    run("character", [&] { character(dir.path(), shots); });
     run("files", [&] { files(dir.path()); newFormat(dir.path()); });
     run("gifs", [&] { gifs(dir.path()); });
     run("video", [&] { video(dir.path()); });

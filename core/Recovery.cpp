@@ -28,7 +28,7 @@ Recovery::~Recovery()
 bool Recovery::store(const Project& p, const QString& original, QString* error)
 {
     const QString next = m_dir + "/copy-" + newId();
-    if (!QDir().mkpath(next) || !ProjectFile::save(p, next + "/project.asplus", error))
+    if (!QDir().mkpath(next) || !ProjectFile::save(p, next + "/project.asplus", error, "../sounds"))
         return false;
     const QJsonObject info{{"name", p.name}, {"original", original}, {"when", QDateTime::currentDateTime().toString(Qt::ISODate)}, {"copy", QDir(next).dirName()}};
     // The note names the copy that counts; only then does the one before go.
@@ -45,6 +45,7 @@ bool Recovery::hasCopy() const { return QFile::exists(m_dir + "/info.json"); }
 void Recovery::clear()
 {
     QFile::remove(m_dir + "/info.json");
+    QDir(m_dir + "/sounds").removeRecursively();
     for (const QString& d : QDir(m_dir).entryList({"copy-*"}, QDir::Dirs))
         QDir(m_dir + "/" + d).removeRecursively();
 }

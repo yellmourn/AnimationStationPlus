@@ -1,6 +1,7 @@
 #include "Model.h"
 
 #include "Bend.h"
+#include "Character.h"
 
 #include <QBuffer>
 #include <QHash>
@@ -464,15 +465,23 @@ void Scene::place(Stand* s) const
     }
 }
 
-Stand Scene::stand(int frame, bool pins) const
+Stand Scene::stand(int frame, bool pins, bool helping) const
 {
     Stand s;
     s.pose.reserve(parts.size());
     for (const Part& p : parts)
         s.pose.append(p.pose(frame));
     place(&s);
-    if (!pins)
+    const bool helped = helping && Character::busy(*this);
+    const QList<Pose> hand = s.pose;
+    if (helped)
+        Character::help(*this, frame, &s);
+    if (!pins) {
+        if (helped)
+            Character::note(hand, &s);
         return s;
+    }
+    QList<Pose> before = s.pose;
     for (int i = 0; i < parts.size(); ++i) {
         const Part& p = parts[i];
         int k = p.poseIndex(frame);
@@ -483,13 +492,38 @@ Stand Scene::stand(int frame, bool pins) const
         const int from = p.poses[k].frame; // where it was put down
         if (from >= p.lookFrame(frame))
             continue;
-        const Stand then = stand(from, false);
+        const Stand then = stand(from, false, helping);
         const QPointF hold = Bending::grip(p);
         Bending::Reach r;
         r.keep = then.to[i];
         Bending::reach(*this, &s, i, hold, then.to[i].map(Bending::map(p.bend, then.pose[i], hold)), r);
     }
+    if (helped) {
+        // (what the pins did counts as done by hand: a limb that is pulled starts from there)
+        QList<Pose> pinned = s.pose;
+        Character::swing(*this, frame, &s);
+        s.added.clear();
+        for (int i = 0; i < parts.size(); ++i) {
+            Pose a;
+            a.angle = before[i].angle - hand[i].angle + s.pose[i].angle - pinned[i].angle;
+            for (int k = 0; k < std::max({before[i].bend.size(), hand[i].bend.size(), s.pose[i].bend.size()}); ++k)
+                a.setBent(k, before[i].bent(k) - hand[i].bent(k) + s.pose[i].bent(k) - pinned[i].bent(k));
+            s.added.append(a);
+        }
+    }
     return s;
+}
+
+Pose Stand::byHand(int i) const
+{
+    Pose p = pose[i];
+    if (i < added.size()) {
+        p.angle -= added[i].angle;
+        for (int k = 0; k < added[i].bend.size(); ++k)
+            if (added[i].bend[k] != QPointF())
+                p.setBent(k, p.bent(k) - added[i].bend[k]);
+    }
+    return p;
 }
 
 QList<int> Scene::order(const Stand& s) const
@@ -511,16 +545,16 @@ void Scene::attach(int part, int to, int frame, bool everywhere)
     p.parent = to < 0 ? QString() : parts[to].id;
     p.anchor = {};
     if (to >= 0) {
-        const Stand s = was.stand(frame);
+        const Stand s = was.stand(frame, true, false);
         bool ok = false;
         const QPointF q = s.to[to].inverted(&ok).map(s.to[part].map(p.pivot));
         p.anchor = ok ? Bending::unmap(parts[to].bend, s.pose[to], q) : parts[to].pivot;
     }
     auto convert = [&](Pose& q, int f) { // where it was in the picture, seen from its new place
         bool ok = false;
-        const QTransform in = stand(f).outer[part].inverted(&ok);
+        const QTransform in = stand(f, true, false).outer[part].inverted(&ok);
         if (ok)
-            q.setMatrix(was.stand(f).to[part] * in, p.pivot);
+            q.setMatrix(was.stand(f, true, false).to[part] * in, p.pivot);
     };
     QList<Pose> next;
     if (!everywhere) {
@@ -565,12 +599,17 @@ void Scene::removePart(int part)
         if (parts[i].parent == id)
             attach(i, parentOf(part), 1, true);
     parts.removeAt(part);
+    helpers.removeIf([&](const Helper& h) { return h.root == id; });
+    controls.removeIf([&](const Control& c) { return c.root == id; });
+    for (Control& c : controls)
+        for (Look& l : c.looks)
+            l.parts.remove(id);
 }
 
 void Scene::setPin(int part, int frame, bool on)
 {
     // What the pin did to the limb becomes ordinary poses in this frame, so nothing jumps.
-    const Stand now = stand(frame), plain = stand(frame, false);
+    const Stand now = stand(frame, true, false), plain = stand(frame, false, false);
     for (int i = 0; i < parts.size(); ++i)
         if (now.pose[i].angle != plain.pose[i].angle || now.pose[i].bend != plain.pose[i].bend) {
             Pose& q = parts[i].poseForEdit(frame);
@@ -591,6 +630,16 @@ void Scene::insertFrames(int at, int count)
     setLength(length + count);
     if (loopGrows)
         loopStop = std::min(length, loopStop + count);
+    for (SoundTrack& t : sounds)
+        for (Clip& c : t.clips)
+            c.start += c.start > at ? count : 0;
+    for (Control& c : controls)
+        for (Control::Key& q : c.keys)
+            q.frame += q.frame > at ? count : 0;
+    for (Helper& h : helpers) {
+        h.first += h.first > at ? count : 0;
+        h.last += h.last && h.last >= at ? count : 0;
+    }
     for (Part& p : parts) {
         for (Pose& q : p.poses)
             if (q.frame > at)
@@ -611,6 +660,24 @@ void Scene::removeFrames(int at, int count)
     count = std::min({count, length - 1, length - at + 1});
     const int end = at + count; // the first frame that stays
     auto moved = [&](int f) { return f >= end ? f - count : std::min(f, at); };
+    for (SoundTrack& t : sounds)
+        for (Clip& c : t.clips)
+            c.start = moved(c.start);
+    for (Control& c : controls) {
+        QList<Control::Key> next;
+        for (Control::Key q : std::as_const(c.keys)) {
+            q.frame = moved(q.frame);
+            if (!next.isEmpty() && next.last().frame == q.frame)
+                next.removeLast();
+            next.append(q);
+        }
+        c.keys = next;
+    }
+    for (Helper& h : helpers) {
+        h.first = moved(h.first);
+        if (h.last)
+            h.last = std::max(h.first, h.last >= end ? h.last - count : std::min(h.last, std::max(1, at - 1)));
+    }
     for (Part& p : parts) {
         bool gone = p.poses[p.keyIndex(at)].move != Pose::Hold; // is there anything to take over?
         for (const Pose& q : std::as_const(p.poses))
@@ -641,6 +708,84 @@ void Scene::removeFrames(int at, int count)
         }
     }
     setLength(length - count);
+}
+
+void Scene::removeDrawing(int part, int index)
+{
+    Part& p = parts[part];
+    if (p.drawings.size() < 2 || index < 0 || index >= p.drawings.size())
+        return;
+    p.removeDrawing(index);
+    auto moved = [index](int i, int gone) { return i == index ? gone : i > index ? i - 1 : i; };
+    for (int& i : p.mouth)
+        i = moved(i, -1);
+    for (QList<DrawingPtr>& l : p.wardrobe)
+        if (index < l.size())
+            l.removeAt(index);
+    for (Helper& h : helpers)
+        if (h.root == p.id) {
+            h.half = moved(h.half, -1);
+            h.closed = moved(h.closed, -1);
+        }
+    for (Control& c : controls)
+        for (Look& l : c.looks)
+            if (auto it = l.parts.find(p.id); it != l.parts.end()) {
+                it->from = moved(it->from, std::max(0, index - 1));
+                it->drawing = moved(it->drawing, -1);
+            }
+}
+
+int Scene::findControl(const QString& root, Control::Kind k) const
+{
+    for (int i = 0; i < controls.size(); ++i)
+        if (controls[i].root == root && controls[i].kind == k)
+            return i;
+    return -1;
+}
+
+bool Scene::findClip(const QString& id, int* track, int* clip) const
+{
+    for (int t = 0; t < sounds.size(); ++t)
+        for (int c = 0; c < sounds[t].clips.size(); ++c)
+            if (sounds[t].clips[c].id == id) {
+                *track = t;
+                *clip = c;
+                return true;
+            }
+    return false;
+}
+
+void Scene::moveClip(int track, int clip, int start)
+{
+    Clip& c = sounds[track].clips[clip];
+    const int from = c.start, by = start - from;
+    if (!by || start < 1)
+        return;
+    c.start = start;
+    for (Part& p : parts) {
+        if (p.voice != c.id || p.voice.isEmpty())
+            continue;
+        // Its poses from there to the end of the clip (and the one that closes it) move along
+        const int to = from + c.span;
+        QList<Pose> go, stay;
+        for (const Pose& q : std::as_const(p.poses))
+            (q.frame >= from && q.frame <= to && !(q.frame == 1 && from == 1) ? go : stay).append(q);
+        if (from == 1 && !p.poses.isEmpty() && p.poses[0].frame == 1) { // (the first pose has to stay: a closed mouth)
+            Pose first = p.poses[0];
+            go.prepend(first);
+            stay[0].drawing = std::max(0, go.last().drawing);
+        }
+        for (Pose q : std::as_const(go)) {
+            q.frame += by;
+            if (q.frame < 1)
+                continue;
+            stay.removeIf([&](const Pose& o) { return o.frame == q.frame; });
+            stay.append(q);
+        }
+        std::sort(stay.begin(), stay.end(), [](const Pose& a, const Pose& b) { return a.frame < b.frame; });
+        if (!stay.isEmpty())
+            p.poses = stay;
+    }
 }
 
 double Scene::opacity(int part, int frame) const { return std::clamp(parts[part].pose(frame).opacity, 0.0, 1.0); }
@@ -708,6 +853,27 @@ void Project::setRate(const Rate& r, bool keepTime)
     auto start = [k](int f) { return int(std::lround((f - 1) * k)) + 1; }; // first frame of something
     auto end = [k](int f) { return std::max(1, int(std::lround(f * k))); };
     for (Scene& s : scenes) {
+        for (SoundTrack& t : s.sounds)
+            for (Clip& c : t.clips) {
+                c.start = start(c.start);
+                c.span = end(c.span);
+            }
+        for (Control& c : s.controls) {
+            QList<Control::Key> out;
+            for (Control::Key q : std::as_const(c.keys)) {
+                q.frame = start(q.frame);
+                if (!out.isEmpty() && out.last().frame == q.frame)
+                    out.removeLast();
+                out.append(q);
+            }
+            c.keys = out;
+        }
+        for (Helper& h : s.helpers) {
+            h.first = start(h.first);
+            h.last = h.last ? std::max(h.first, end(h.last)) : 0;
+            h.every *= k;
+            h.lasts = std::max(1, int(std::lround(h.lasts * k)));
+        }
         for (Part& p : s.parts) {
             QList<Pose> out;
             for (Pose q : std::as_const(p.poses)) {

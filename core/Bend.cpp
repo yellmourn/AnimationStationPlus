@@ -149,21 +149,6 @@ QPointF gridded(const Bend& b, const Pose& p, const QPointF& v)
     return v + off;
 }
 
-// Shoulder a, elbow b, hand e: where the elbow goes when the hand goes to t.
-QPointF elbow(const QPointF& a, const QPointF& b, const QPointF& e, const QPointF& t, bool other)
-{
-    const double u = length(b - a), l = length(e - b);
-    double d = length(t - a);
-    const double cross = (b - a).x() * (e - b).y() - (b - a).y() * (e - b).x();
-    double side = cross < -1e-3 * u * l ? -1 : 1;
-    if (other)
-        side = -side;
-    const QPointF dir = d > 1e-9 ? (t - a) / d : QPointF(1, 0);
-    d = std::clamp(d, std::abs(u - l) + 1e-6, std::max(std::abs(u - l) + 1e-6, u + l - 1e-6));
-    const double x = (u * u - l * l + d * d) / (2 * d), y = std::sqrt(std::max(0.0, u * u - x * x));
-    return a + dir * x + QPointF(-dir.y(), dir.x()) * (-side * y);
-}
-
 template<typename F>
 void triangles(const Mesh& m, F&& each)
 {
@@ -178,6 +163,21 @@ void triangles(const Mesh& m, F&& each)
 }
 
 } // namespace
+
+// Shoulder a, elbow b, hand e: where the elbow goes when the hand goes to t.
+QPointF elbow(const QPointF& a, const QPointF& b, const QPointF& e, const QPointF& t, bool other)
+{
+    const double u = length(b - a), l = length(e - b);
+    double d = length(t - a);
+    const double cross = (b - a).x() * (e - b).y() - (b - a).y() * (e - b).x();
+    double side = cross < -1e-3 * u * l ? -1 : 1;
+    if (other)
+        side = -side;
+    const QPointF dir = d > 1e-9 ? (t - a) / d : QPointF(1, 0);
+    d = std::clamp(d, std::abs(u - l) + 1e-6, std::max(std::abs(u - l) + 1e-6, u + l - 1e-6));
+    const double x = (u * u - l * l + d * d) / (2 * d), y = std::sqrt(std::max(0.0, u * u - x * x));
+    return a + dir * x + QPointF(-dir.y(), dir.x()) * (-side * y);
+}
 
 QPointF map(const Bend& b, const Pose& p, const QPointF& at)
 {

@@ -12,5 +12,5 @@ QString ffmpegPath(); // empty = not there
 QSize fitted(const QSize& picture, const QSize& box);
 // quality: 0 smaller file, 1 good, 2 best. `frame(i)` from 0; a null picture stops. The old file stays until the new one is done.
 bool writeMp4(const QString& path, int count, const Rate& rate, const QSize& evenSize, int quality, const std::function<QImage(int)>& frame,
-              QString* error);
+              QString* error, const QString& sound = {}); // sound = a file of Mixing::write
 } // namespace Asp::Video
