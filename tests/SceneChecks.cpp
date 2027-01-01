@@ -264,6 +264,7 @@ static void panel(const QString& dir, const QString& shots)
     // The camera: chosen in the list, moved in the picture
     click(Document::kCamera);
     CHECK(d->cameraSelected() && c->tool() == Canvas::Camera && !d->part());
+    CHECK(w.findChild<CameraPanel*>() && w.findChild<CameraPanel*>()->isVisible());
     d->setFrame(49);
     const QPointF mid = c->rect().center();
     drag(c, mid, mid - QPointF(300, 0) * c->zoom());

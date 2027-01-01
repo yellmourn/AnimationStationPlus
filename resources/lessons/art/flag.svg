@@ -1,0 +1,3 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="620" height="560" viewBox="0 0 620 560">
+<g id="Pole" stroke="#2a2f3a" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><rect x="96" y="40" width="20" height="500" rx="8" fill="#a8703f"/><circle cx="106" cy="34" r="18" fill="#f2b441"/></g>
+<g id="Flag" stroke="#2a2f3a" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><rect x="116" y="76" width="420" height="240" fill="#e8574b"/><path d="M326 116l24 50 54 7-40 38 10 54-48-27-48 27 10-54-40-38 54-7z" fill="#ffd25e"/></g></svg>

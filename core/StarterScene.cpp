@@ -120,7 +120,7 @@ QString addBackground(Project* p, bool locked)
         });
     });
     auto ground = [](double x) { return 812 + 9 * wave(x, 2) + 5 * wave(x, 5, 1); };
-    add("Meadow", 1, QRect(0, 740, int(kWide), 760), [&](QPainter& q) {
+    add("Ground", 1, QRect(0, 740, int(kWide), 760), [&](QPainter& q) {
         q.fillPath(ridge(ground, 1500), down(790, 1120, QColor("#8fc763"), QColor("#4f9650")));
         QPainterPath way = ridge([](double x) { return 948 + 10 * wave(x, 1, 2); }, 1500).subtracted(ridge([](double x) { return 1046 + 12 * wave(x, 1, 1.4); }, 1500));
         q.fillPath(way, down(940, 1060, QColor("#ecd9a0"), QColor("#d8bd7c")));
