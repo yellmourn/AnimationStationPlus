@@ -93,7 +93,10 @@ struct Part {
     QPointF anchor;        // the spot of that part it holds on to: when that part bends, it goes along
     QColor color;          // its mark in the timeline
     QPointF pivot;         // turning point, in pixels of the drawing
-    double distance = 0;   // from the camera (later)
+    double distance = 0;   // behind the place where the camera is sharp (0), see Camera.h; that of what it is attached to comes on top
+    enum Repeat { Once, Again, Mirrored };
+    Repeat repeat = Once;    // the picture goes on to the left and right without an end
+    QPointF drift;           // moves by itself so far in every frame, in the picture (clouds)
     bool hidden = false, locked = false, onion = true;
     bool pivotSet = true;    // false = a new drawing, whose turning point stays in its middle
     int first = 1, last = 0; // frames it is on screen; last 0 = to the end
@@ -186,11 +189,33 @@ struct Helper {
     bool toRight = true, arrive = true, inPlace = false, mirror = false; // arrive: ends where the character stands
 };
 
+// Where the picture is taken from. Without keys everything shows as it was placed.
+struct Camera {
+    struct Key {
+        int frame = 1;
+        QPointF pos;                 // how far it went from the middle of the picture, for what stands at distance 0
+        double zoom = 1, angle = 0;
+        Pose::Move move = Pose::EaseBoth;
+        bool operator==(const Key& o) const { return frame == o.frame && pos == o.pos && zoom == o.zoom && angle == o.angle && move == o.move; }
+    };
+    QList<Key> keys;                 // sorted
+    bool deep = true;                // zooming in goes into the picture: near things grow faster than far ones
+    QPointF middle;                  // of the picture
+    Key at(int frame) const;
+    Key& keyForEdit(int frame);      // makes one there when there is none
+    bool hasKey(int frame) const;
+    bool removeKey(int frame);
+    // From the picture as it was placed to the picture as the camera sees it, for what moves along at this speed (see Camera.h).
+    // seen: 0 = the camera has gone past it.
+    QTransform matrix(const Key& k, double speed, double* seen = nullptr) const;
+};
+
 // How everything stands in one frame.
 struct Stand {
     QList<Pose> pose;
     QList<Pose> added;       // what the helpers put on top (only angle and bend are kept); empty = nothing
     Pose byHand(int part) const; // angle and bend without that
+    QList<QTransform> cam;   // what the camera does to each part, after everything else; empty = nothing
     QList<QTransform> outer; // from the space a part's position is counted in to the picture
     QList<QTransform> to;    // from a part's drawings to the picture (its bend comes before that)
 };
@@ -207,12 +232,18 @@ struct Scene {
     QList<Helper> helpers;
     QStringList outfits;   // names; the first is how the character was made
     QString outfit;        // worn now
+    Camera camera;
 
     int indexOf(const QString& partId) const;
     int parentOf(int part) const { return parts[part].parent.isEmpty() ? -1 : indexOf(parts[part].parent); }
     QList<int> family(int part) const;            // it and everything attached to it
     bool canAttach(int part, int to) const;       // no circles
-    Stand stand(int frame, bool pins = true, bool helpers = true) const;
+    Stand stand(int frame, bool pins = true, bool helpers = true, bool camera = true) const;
+    void look(Stand* s, int frame) const;         // puts the camera on a stand that was worked out without it
+    bool moving() const;                          // is there anything for the camera to do?
+    double distance(int part) const;              // with that of everything it is attached to
+    void setDistance(int part, double whole);
+    void toView(Part* p, int frame) const;        // a new part that isn't attached: what was placed for the picture goes where the camera looks
     void place(Stand* s) const;                   // works out the matrices again after a pose in it was changed
     QTransform transform(int part, int frame) const { return stand(frame).to[part]; }
     QTransform parentTransform(int part, int frame) const { return stand(frame).outer[part]; }

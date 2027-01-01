@@ -503,7 +503,7 @@ Stand still(const Scene& s, int frame) // everything but the swinging
 {
     Scene plain = s;
     plain.helpers.removeIf([](const Helper& h) { return h.kind == Helper::Swing; });
-    return plain.stand(frame);
+    return plain.stand(frame, true, true, false);
 }
 
 int depth(const Scene& s, int i)
@@ -671,7 +671,7 @@ double walks(const Scene& s, const Helper& h) { return h.inPlace ? 0 : (steps(s,
 
 double legLength(const Scene& s, int root, int frame)
 {
-    const Stand st = s.stand(frame, false, false);
+    const Stand st = s.stand(frame, false, false, false);
     double out = 0;
     for (const char* side : {"l", "r"})
         if (const Leg l = leg(s, root, side); l.any()) {
@@ -697,7 +697,7 @@ bool toPoses(Scene* s, const QString& id)
     QList<QList<Pose>> next(s->parts.size());
     QList<bool> changed(s->parts.size(), false);
     for (int f = 1; f <= s->length; ++f) {
-        const Stand a = with.stand(f), b = without.stand(f);
+        const Stand a = with.stand(f, true, true, false), b = without.stand(f, true, true, false);
         for (int i = 0; i < s->parts.size(); ++i) {
             const Part& p = s->parts[i];
             Pose q = p.pose(f);
@@ -795,7 +795,7 @@ QString guessRole(const QString& name)
 
 int guessRoles(Scene* s, int root)
 {
-    const Stand st = s->stand(1, false, false);
+    const Stand st = s->stand(1, false, false, false);
     int found = 0;
     QHash<QString, QList<int>> open; // without a side
     for (int i : s->family(root)) {
