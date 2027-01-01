@@ -1441,6 +1441,7 @@ int main(int argc, char** argv)
     run("window", [&] { window(dir.path(), shots); });
     run("cartoon", [&] { cartoon(dir.path(), shots); });
     run("studio", [&] { studio(dir.path(), shots); });
+    run("lessons", [&] { lessons(shots); });
     if (only.contains("speed"))
         speed(dir.path());
     run("loading", [&] { loading(shots); });
