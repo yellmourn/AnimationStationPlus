@@ -47,7 +47,7 @@ void frame(const QString& dir, const QString& shots)
 
     auto w = std::make_unique<MainWindow>(dir + "/FrameRecovery");
     w->setWindowState(Qt::WindowNoState);
-    w->setGeometry(60, 80, 960, 700);
+    w->setGeometry(40, 50, 900, 620);
     w->show();
     wait(200);
     TopBar* top = w->topBar();
@@ -55,18 +55,18 @@ void frame(const QString& dir, const QString& shots)
     CHECK(w->menuWidget() == top && menus->parentWidget() == top && menus->actions().size() >= 10);
     CHECK(top->mapTo(w.get(), QPoint()) == QPoint() && top->height() <= 32 && top->width() == w->width());
     auto* close = w->findChild<QToolButton*>("window-Close");
-    auto* large = w->findChild<QToolButton*>("window-Maximize");
-    auto* small = w->findChild<QToolButton*>("window-Minimize");
-    CHECK(close && large && small);
-    if (!close || !large || !small)
+    auto* most = w->findChild<QToolButton*>("window-Maximize");
+    auto* least = w->findChild<QToolButton*>("window-Minimize");
+    CHECK(close && most && least);
+    if (!close || !most || !least)
         return;
-    CHECK(close->geometry().right() == top->width() - 1 && large->x() < close->x() && small->x() < large->x());
+    CHECK(close->geometry().right() == top->width() - 1 && most->x() < close->x() && least->x() < most->x());
     // Every menu can be seen, and only empty spots move the window
     for (QAction* a : menus->actions()) {
         const QRect r = menus->actionGeometry(a).translated(menus->pos());
-        CHECK(r.left() > 20 && r.right() < small->x() && !top->isCaption(r.center()));
+        CHECK(r.left() > 20 && r.right() < least->x() && !top->isCaption(r.center()));
     }
-    CHECK(top->isCaption({8, 15}) && top->isCaption({small->x() - 5, 15}) && !top->isCaption(close->geometry().center()));
+    CHECK(top->isCaption({8, 15}) && top->isCaption({least->x() - 5, 15}) && !top->isCaption(close->geometry().center()));
     bool named = false;
     for (QLabel* l : top->findChildren<QLabel*>())
         named = named || l->text().contains(w->document()->project().name);
@@ -94,16 +94,16 @@ void frame(const QString& dir, const QString& shots)
         return SendMessageW(h, WM_NCHITTEST, 0, MAKELPARAM(p.x, p.y));
     };
     CHECK(inside().first.top == inside().second.top); // no title bar above it
-    CHECK(hit({small->x() - 5, 20}) == HTCAPTION && hit({8, 20}) == HTCAPTION);
+    CHECK(hit({least->x() - 5, 20}) == HTCAPTION && hit({8, 20}) == HTCAPTION);
     CHECK(hit(close->geometry().center() + QPoint(0, 5)) == HTCLIENT);
     CHECK(hit(menus->actionGeometry(menus->actions().first()).translated(menus->pos()).center() + QPoint(0, 5)) == HTCLIENT);
-    CHECK(hit({small->x() - 5, 1}) == HTTOP && hit({300, 300}) == HTCLIENT);
+    CHECK(hit({least->x() - 5, 1}) == HTTOP && hit({300, 300}) == HTCLIENT);
     CHECK(GetWindowLongPtrW(h, GWL_STYLE) & WS_THICKFRAME);
 #endif
     const QRect before = w->geometry();
-    large->click();
+    most->click();
     wait(400);
-    CHECK(w->isMaximized() && large->toolTip() == "Restore");
+    CHECK(w->isMaximized() && most->toolTip() == "Restore");
 #ifdef Q_OS_WIN
     MONITORINFO mi{};
     mi.cbSize = sizeof mi;
@@ -111,9 +111,9 @@ void frame(const QString& dir, const QString& shots)
     const RECT c = inside().first;
     CHECK(c.top == mi.rcWork.top && c.left == mi.rcWork.left && c.right == mi.rcWork.right && c.bottom == mi.rcWork.bottom); // nothing cut off
 #endif
-    large->click();
+    most->click();
     wait(400);
-    CHECK(!w->isMaximized() && large->toolTip() == "Maximize");
+    CHECK(!w->isMaximized() && most->toolTip() == "Maximize");
     std::printf("window %d,%d %dx%d, after maximize and back %d,%d %dx%d\n", before.x(), before.y(), before.width(), before.height(), w->x(), w->y(), w->width(), w->height());
     CHECK(w->geometry() == before);
     // Closed by its button, it comes back at the same place and size, as often as you like
