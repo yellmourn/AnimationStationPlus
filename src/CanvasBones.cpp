@@ -421,12 +421,13 @@ Scene Canvas::tinted() const
     if (key != m_tintKey) {
         m_tintKey = key;
         const double step = std::max(1.0, std::max(d.image.width(), d.image.height()) / 110.0);
+        const auto ways = Bending::ways(d, b);
         QImage map(std::max(2, int(std::ceil(d.image.width() / step))), std::max(2, int(std::ceil(d.image.height() / step))), QImage::Format_ARGB32_Premultiplied);
         static const QGradientStops stops{{0, QColor(70, 92, 140)}, {0.02, QColor(64, 120, 190)}, {0.35, QColor(70, 180, 140)}, {0.65, QColor(240, 200, 60)}, {1, QColor(228, 70, 50)}};
         for (int y = 0; y < map.height(); ++y)
             for (int x = 0; x < map.width(); ++x) {
                 const QPointF at = QPointF((x + 0.5) * d.image.width() / map.width(), (y + 0.5) * d.image.height() / map.height()) + d.at;
-                const double w = std::clamp(Bending::shares(b, at).value(m_weight), 0.0, 1.0);
+                const double w = std::clamp(Bending::shares(b, at, ways.get()).value(m_weight), 0.0, 1.0);
                 int k = 1;
                 while (k + 1 < stops.size() && stops[k].first < w)
                     ++k;

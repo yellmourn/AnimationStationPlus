@@ -125,6 +125,12 @@ QRect MainWindow::spotRect(const QString& spot) const
     };
     if (kind == "canvas")
         return onScreen(canvas);
+    if (kind == "aside") { // where the card of a lesson can go without covering the picture
+        if (!m_creator || !canvas->isVisible())
+            return {};
+        const QPoint corner = canvas->mapToGlobal(QPoint(0, canvas->height()));
+        return QRect(QPoint(m_creator->mapToGlobal(QPoint(6, 0)).x(), m_creator->mapToGlobal(QPoint()).y()), QPoint(corner.x(), corner.y()));
+    }
     if (kind == "tools")
         return onScreen(m_toolColumn);
     if (kind == "timeline" || (kind == "panel" && what == "timeline"))

@@ -299,6 +299,13 @@ void LessonCoach::place(bool choose)
             m_corner = best;
         }
         r = corner(m_corner);
+        // A window that is narrow already has a place beside its picture: the picture stays free
+        if (const QRect aside = inside(m_host.rect("aside")); !aside.isEmpty()) {
+            QRect there(QPoint(aside.left(), aside.bottom() - r.height() + 1), r.size());
+            const QString about = m_step < m_lesson.steps.size() ? m_lesson.steps[m_step].spot : QString();
+            if (about == "canvas" || !there.intersects(inside(m_host.rect(about))))
+                r = there;
+        }
     }
     r.moveLeft(std::clamp(r.left(), all.left(), std::max(all.left(), all.right() - r.width())));
     r.moveTop(std::clamp(r.top(), all.top(), std::max(all.top(), all.bottom() - r.height())));

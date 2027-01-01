@@ -26,7 +26,7 @@
     ["Open the Character Creator with {menu:creator}. It asks for a name first: type one and press *Next*.", "menu:creator", "event:creator"],
     ["Press *Add Pictures* and pick *Diver* from our practice files.", "control:creator/Add Pictures", "change:Add Picture|Add Pictures"],
     ["Press *Ready Skeleton* and choose *Person, from the front*.", "control:creator/Ready Skeleton", "change:Ready Skeleton"],
-    ["The joints have to sit where the diver bends. Drag the white dots onto the elbows first, then look at the other ones.", "canvas", "change:Move Joint"],
+    ["The joints have to sit where the diver bends. Drag the white dots onto the elbows and the wrists, then look at the other ones.", "canvas", "change:Move Joint"],
     ["Press *Connect Pictures*. The program works out which bone moves which spot of the picture.", "control:creator/Connect Pictures", "change:Connect Pictures"],
     ["Press *Try It*.", "control:creator/Try It", "event:trying"],
     ["Drag a hand, and see how the arm of the picture bends.", "canvas", "change:Pull Limb"],
@@ -37,7 +37,7 @@
     ["Click *Right forearm* in the tree.", "row:Right forearm", "select:Right forearm"],
     ["Under *Only turns so far*, change the second number to 20. This elbow bends only one way then, like a real one. You can also drag the ends of the orange arc.", "control:creator/Most", "change:Limits"],
     ["Press *Done*, and the diver is ready for your animation.", "control:creator/Done", "change:Character Creator"],
-    ["Good to know: after drawing or moving bones for one arm, *Copy to the Other Side* makes the other one for you.", "", ""]
+    ["Good to know: a drawing with its arms a little away from the body bends best. And after drawing or moving bones for one arm, *Copy to the Other Side* makes the other one for you.", "", ""]
    ]}
  ]
 }
