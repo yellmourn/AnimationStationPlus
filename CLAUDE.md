@@ -20,7 +20,17 @@
   else. `Part::pose(f)` returns a value; change poses through `poseForEdit`, and through `Part::changeRange` when frames are chosen.
 - A reference into `scene.parts` goes stale when the scene was copied in between (lists are shared until changed).
 - The pages of the tool options stand in the order of `Canvas::Tool`.
-- Format 3 (stages 5 and 6); 1 and 2 are still read. Sounds lie as files in the project's "sounds" folder, recovery shares them.
+- Heads that turn, in two ways:
+  Drawings: `Control::blend` = the views of a board turn into each other (`Morph` = matches two outlines and bends both pictures, in 2D only). In a pose:
+  `blendFrom`/`blendTo`/`blend`; in `Change`: `gone` (the far ear), `whole` (one picture of the whole head), `atOnce`. Two pictures are never seen through each
+  other: halfway it swaps. Don't work out places in 3D from drawn views: that is patented (US 8,791,942). `Turnaround` = makes the views from files
+  (layered ones part by part, plain ones as `whole`), mirrors them and puts them on the board; `src/TurnDialog`. `StarterViews` = side views of our character.
+  3D models: `Solid` (never changes once made; own reader for .glb/.gltf/.vrm, `third_party/ufbx` for .fbx/.obj; `SolidPractice` = our own head) and `Toon` (draws it on the
+  processor: `sheet` = color, line, direction apart, `finish` puts them together, `draw` keeps the last pictures). `Part::solid` takes the place of the drawings,
+  `Part::cartoon` = how it is drawn, `Pose::dials` = turn, tip, roll, joints, expressions (names at the top of Solid.h). `src/ModelPanel` = the "3D" panel. Kept as `models/<id>.zip`.
+  In code that runs in several threads, read shared lists only as const (a hidden copy there crashed now and then).
+  Checks: `ASP_ONLY=turning`; `ASP_MODELS=<folder>` tries real models (never commit them), `ASP_HEADS=<dir>` writes our heads as layers for `tools/practice_files.py --heads`.
+- Format 5 (3D models, blended views); 1 to 4 are still read. Sounds lie as files in the project's "sounds" folder, recovery shares them.
 - Sound: `Sound` (16-bit stereo 48 kHz; `Mixing` = what is heard, also for the video), `SoundDevice.cpp` (`SoundOut`, `SoundIn` = winmm; silent elsewhere). While
   playing, the picture follows `SoundOut::heard()`. `Lips` = mouth shapes: Rhubarb (own process, `lips/` next to the program, CI fetches it by checksum
   `RHUBARB_SHA256` and adds `installer/utf8.manifest`, or it fails in folders with letters outside English) or our own simple listener when it isn't there or fails. `Part::mouth` = which drawing is which shape, `Part::voice` = the clips it speaks.
@@ -39,7 +49,7 @@
 - Lessons (Help > Lessons, F1; Jason's wish): **every feature comes with at least one lesson**, in the same pull request. They teach, and Jason tests new
   versions with them. To add one, no existing file has to change:
   1. `resources/lessons/<NN>-<topic>.json` = one heading of the list, in the order of the numbers (10 first steps, 20 posing, 30 drawing, 40 figures,
-     50 characters, 60 sound): `{"group", "lessons": [{"id", "title", "minutes", "about", "scene", "files", "steps": [[text, spot, done], ...]}]}`.
+     50 characters, 52 heads that turn, 60 sound): `{"group", "lessons": [{"id", "title", "minutes", "about", "scene", "files", "steps": [[text, spot, done], ...]}]}`.
      Signs for texts, spots and done: top of `src/LessonCoach.h`. One thing to do in each step, short everyday words. What leaves no undo step
      can call `MainWindow::happened("event:<name>")`.
   2. Something to practice on: `static LessonScene x("name", [](Asp::Project& p) { ... });` in any file of src (ours: `PracticeScenes.cpp`), built from

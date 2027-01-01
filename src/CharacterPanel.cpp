@@ -122,6 +122,7 @@ protected:
         QFont f = font();
         f.setPixelSize(10);
         p.setFont(f);
+        QList<QRectF> taken;
         for (const auto& l : std::as_const(m_looks)) {
             const QPointF q = toWidget(l.second);
             p.setPen(Qt::NoPen);
@@ -130,6 +131,15 @@ protected:
             const int w = p.fontMetrics().horizontalAdvance(l.first) + 4;
             QRectF t(q.x() - w / 2.0, q.y() + (l.second.y() < -0.01 ? -17 : 4), w, 13);
             t.moveLeft(std::clamp(t.left(), 2.0, std::max(2.0, width() - w - 2.0)));
+            auto covered = [&] { return std::any_of(taken.begin(), taken.end(), [&](const QRectF& o) { return o.intersects(t); }); };
+            for (double down : {0.0, 13.0, -21.0, -34.0, 26.0}) { // names never lie on each other
+                const double top = q.y() + (l.second.y() < -0.01 ? -17 : 4);
+                t.moveTop(top + down);
+                if (!covered())
+                    break;
+                t.moveTop(top);
+            }
+            taken.append(t);
             QColor back = k.field;
             back.setAlphaF(0.75f);
             p.fillRect(t, back);

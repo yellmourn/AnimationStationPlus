@@ -22,7 +22,7 @@ jobs:
 
       - name: Set version
         shell: pwsh
-        run: echo "APP_VERSION=0.6.${{ github.run_number }}" >> $env:GITHUB_ENV
+        run: echo "APP_VERSION=0.10.${{ github.run_number }}" >> $env:GITHUB_ENV
 
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
