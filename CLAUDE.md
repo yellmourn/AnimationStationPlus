@@ -52,6 +52,8 @@
      `tools/practice_files.py` made the .psd and the sounds.
   3. `static LessonPlay x("id", {{1, [](LessonTest& t) { ... }}, ...});` in a file of its own in tests (`LessonPlay.h`): plays every step that has
      a sign for done. The checks fail without it, and when a text names something that doesn't exist.
+  Pins count from the frame they are set in, and only for later frames: such a step needs a "go to frame" in between.
+  Two runs of aspcheck at once need a HOME each (they share their settings). Also look at it with `ASP_SMALL=0.4`.
   Check: `ASP_ONLY=lessons [ASP_LESSON=<id>] build/aspcheck <folder>` (a picture of every step in `<folder>/lessons`).
 - Every push to main publishes a release: one pull request for what belongs in one release, and rewrite `installer/whats-new.md` for it.
 - Something new by others needs an entry in resources/licenses/others.html.
