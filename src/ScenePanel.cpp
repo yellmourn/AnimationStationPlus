@@ -421,12 +421,6 @@ bool ScenePanel::event(QEvent* e)
     return done;
 }
 
-QSize ScenePanel::minimumSizeHint() const // as the scroll area reckons, or the two change the height back and forth without an end
-{
-    const QSize s = layout()->minimumSize();
-    return {s.width(), std::max(s.height(), layout()->hasHeightForWidth() ? layout()->totalHeightForWidth(std::max(width(), s.width())) : 0)};
-}
-
 QWidget* ScenePanel::list() const { return m_tree->viewport(); }
 
 void ScenePanel::setPaused(bool on)

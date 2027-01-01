@@ -37,7 +37,6 @@ public:
     QStringList rows() const;                                // the names that show, with two spaces for each level (for the checks)
     void toggleLook(const QString& id) { toggle(id, 0, Look, false); } // in the style, or as drawn
     QWidget* list() const;
-    QSize minimumSizeHint() const override;
     QPoint point(const QString& id, int which = -1) const;   // in the list: on its name, or on a switch
 
 signals:
