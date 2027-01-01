@@ -13,6 +13,12 @@
 - `src/`: `Document` (apply/preview, undo, frame, selection, chosen frames), `Canvas` (posing; drawing and cutting in `CanvasDraw.cpp`, bending
   and pulling in `CanvasRig.cpp`), `Panels` (Color, Drawings), `Timeline` (also the list of parts), `MainWindow` (all commands in
   `makeActions`, ids in `m_actions`), `Dialogs`, `Splash`, `Theme` (colors, icons as SVG paths).
+- Skeletons: `Rig` (core). `Part::kind` Bone and Base = parts without a picture; the tree is `Part::parent`, base first. A picture hangs on one bone (`fixed`) or bends with several:
+  `Bend::skin()` = its points follow bones (`drivers`, `zero`), `around` = the weights. `Part::rest` = how it is set up, limits count from there; `pulls` = how many bones above give way.
+  `Bending::Ways` = such a picture cut into cells, twice where two limbs only lie close together, and how far every spot is from each bone inside the picture.
+  `CharacterCreator` (window, its own `Document` and `Canvas` on a copy from `Rig::takeOut`; frame 1 = set up, 2 = Try It) gives back through `Rig::putBack`, one undo step. `PartTree` =
+  its tree, `CanvasBones.cpp` = bones with the mouse in both windows, tools Bone/Joint/Weights exist only there. A bone has no picture: commands that need one must skip it. Role "background" = a
+  base that is no character (`selectedCharacter()`). Files .aspchar. Checks: `ASP_ONLY=skeleton,creator`.
 - A frame without a pose uses the last pose before it. A part's position is where its turning point is, in the drawing space of its parent.
   `Drawing::at` = where the picture lies in the space of its part, so a drawing can grow without anything moving. `Part::anchor` = the spot of the
   parent a part hangs on (it goes along when the parent bends).
@@ -20,7 +26,7 @@
   else. `Part::pose(f)` returns a value; change poses through `poseForEdit`, and through `Part::changeRange` when frames are chosen.
 - A reference into `scene.parts` goes stale when the scene was copied in between (lists are shared until changed).
 - The pages of the tool options stand in the order of `Canvas::Tool`.
-- Format 3 (stages 5 and 6); 1 and 2 are still read. Sounds lie as files in the project's "sounds" folder, recovery shares them.
+- Format 4 (bones); 1 to 3 are still read. Sounds lie as files in the project's "sounds" folder, recovery shares them.
 - Sound: `Sound` (16-bit stereo 48 kHz; `Mixing` = what is heard, also for the video), `SoundDevice.cpp` (`SoundOut`, `SoundIn` = winmm; silent elsewhere). While
   playing, the picture follows `SoundOut::heard()`. `Lips` = mouth shapes: Rhubarb (own process, `lips/` next to the program, CI fetches it by checksum
   `RHUBARB_SHA256` and adds `installer/utf8.manifest`, or it fails in folders with letters outside English) or our own simple listener when it isn't there or fails. `Part::mouth` = which drawing is which shape, `Part::voice` = the clips it speaks.
@@ -48,6 +54,8 @@
      `tools/practice_files.py` made the .psd and the sounds.
   3. `static LessonPlay x("id", {{1, [](LessonTest& t) { ... }}, ...});` in a file of its own in tests (`LessonPlay.h`): plays every step that has
      a sign for done. The checks fail without it, and when a text names something that doesn't exist.
+  Pins count from the frame they are set in, and only for later frames: such a step needs a "go to frame" in between.
+  Two runs of aspcheck at once need a HOME each (they share their settings). Also look at it with `ASP_SMALL=0.4`.
   Check: `ASP_ONLY=lessons [ASP_LESSON=<id>] build/aspcheck <folder>` (a picture of every step in `<folder>/lessons`).
 - Every push to main publishes a release: one pull request for what belongs in one release, and rewrite `installer/whats-new.md` for it.
 - Something new by others needs an entry in resources/licenses/others.html.

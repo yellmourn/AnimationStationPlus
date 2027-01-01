@@ -596,6 +596,7 @@ void Timeline::mousePressEvent(QMouseEvent* e)
             m_drag = Length;
         else if (e->modifiers() & Qt::ShiftModifier) {
             m_drag = Range;
+            m_shiftAt = 0;
             m_doc->setRange(f, f);
         } else {
             m_drag = Scrub;
@@ -676,6 +677,7 @@ void Timeline::mousePressEvent(QMouseEvent* e)
         m_doc->select(p.id);
         m_fromFrame = more ? (m_doc->rangeFrom() ? (f < m_doc->rangeFrom() ? m_doc->rangeTo() : m_doc->rangeFrom()) : m_doc->frame()) : f;
         m_drag = Range;
+        m_shiftAt = f;
         m_doc->setRange(m_fromFrame, f);
         return;
     }
@@ -724,8 +726,13 @@ void Timeline::mouseMoveEvent(QMouseEvent* e)
     const int f = std::clamp(frameAt(at.x()), 1, m_doc->scene().length);
     if (m_drag == Scrub)
         return m_doc->setFrame(f);
-    if (m_drag == Range)
+    if (m_drag == Range) {
+        if (m_shiftAt && f != m_shiftAt) { // dragging chooses what was dragged over, only a click goes on from where one was
+            m_fromFrame = m_shiftAt;
+            m_shiftAt = 0;
+        }
         return m_doc->setRange(m_fromFrame, f);
+    }
     const int edge = int(std::lround(double(at.x() - kLeft + m_h->value()) / m_fw)) + 1; // nearest line: the one before this frame
     if (m_drag == Before || m_drag == After) {
         const int now = m_doc->frame();

@@ -228,7 +228,7 @@ bool LessonCoach::isDone(const QString& done, const State& a, const State& b)
     if (kind == "select")
         return what.isEmpty() ? b.part != a.part : b.part == what;
     if (kind == "clip")
-        return !b.clip.isEmpty();
+        return what.isEmpty() ? !b.clip.isEmpty() : b.clip == what;
     if (kind == "range")
         return b.range;
     if (kind == "playing")

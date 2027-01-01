@@ -88,7 +88,8 @@ private:
     Drag m_drag = None;
     bool m_moved = false;
     QPoint m_from;
-    int m_fromFrame = 0, m_dropAt = -1, m_dropOn = -1;
+    int m_fromFrame = 0, m_shiftAt = 0, // m_shiftAt = the frame where Shift and the mouse went down together
+        m_dropAt = -1, m_dropOn = -1;
     QString m_part; // or the clip or board that is dragged
     Asp::Project m_start;
 };

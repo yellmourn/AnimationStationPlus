@@ -46,7 +46,7 @@ QPointF LessonTest::on(const QString& part, double x, double y) const
 {
     const int i = index(part);
     const QRectF r = d->scene().parts[i].drawing(d->frame())->rect();
-    return (d->scene().transform(i, d->frame()) * c->view()).map(QPointF(r.x() + r.width() * x, r.y() + r.height() * y));
+    return (d->scene().stand(d->frame()).to[i] * c->view()).map(QPointF(r.x() + r.width() * x, r.y() + r.height() * y));
 }
 void LessonTest::press(QWidget* in, const QPointF& at, Qt::MouseButton b, Qt::KeyboardModifiers m)
 {

@@ -24,7 +24,7 @@ class QPushButton;
 //             control:<panel>/<words on it, or its accessible name>; panels: options, pose, timeline, drawings, color, character, sound,
 //             creator (the Character Creator, which also answers part, row and canvas while it is open), and top = the bar with the buttons
 // Done:       change (any undo step), change:<name of the step>|<another>, undo, frame, frame:<number>, tool:<command>,
-//             select, select:<part>, clip (a sound is selected), range (frames are chosen), playing, stopped, zoom, view, color,
+//             select, select:<part>, clip[:<row>] (a sound is selected), range (frames are chosen), playing, stopped, zoom, view, color,
 //             command:<id> (it was used), event:<name> (see MainWindow::happened: saved, opened, exported,
 //             creator, trying, tried); empty = only Next goes on
 class LessonCoach : public QWidget
