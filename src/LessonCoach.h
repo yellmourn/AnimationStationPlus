@@ -22,10 +22,10 @@ class QPushButton;
 // Spot:       canvas, tools, timeline, panel:<id>, part:<name> (in the picture), row:<name of a part or sound> (in the timeline),
 //             frame:<number> (its column), tool:<command>, menu:<command>, command:<command> (its button, or else its menu),
 //             control:<panel>/<words on it, or its accessible name>; panels: options, pose, timeline, drawings, color, character, sound,
-//             and top = the bar with the buttons
+//             top = the bar with the buttons, home = the home screen
 // Done:       change (any undo step), change:<name of the step>|<another>, undo, frame, frame:<number>, tool:<command>,
 //             select, select:<part>, clip (a sound is selected), range (frames are chosen), playing, stopped, zoom, view, color,
-//             command:<id> (it was used), event:<name> (see MainWindow::happened: saved, opened, exported); empty = only Next goes on
+//             command:<id> (it was used), event:<name> (see MainWindow::happened: saved, opened, exported, home, home-left); empty = only Next goes on
 class LessonCoach : public QWidget
 {
     Q_OBJECT

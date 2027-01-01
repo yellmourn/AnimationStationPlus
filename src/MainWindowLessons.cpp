@@ -1,6 +1,7 @@
 // Help > Lessons: what the lessons can see of the window and point at.
 #include "MainWindow.h"
 
+#include "HomePage.h"
 #include "Lessons.h"
 #include "LessonCoach.h"
 #include "LessonsDialog.h"
@@ -124,6 +125,8 @@ QRect MainWindow::spotRect(const QString& spot) const
         return onScreen(m_toolColumn);
     if (kind == "timeline" || (kind == "panel" && what == "timeline"))
         return onScreen(m_timeline);
+    if (kind == "panel" && what == "home")
+        return onScreen(m_home);
     if (kind == "panel")
         return panel(what) ? onScreen(panel(what)->widget()) : QRect();
     if (kind == "menu")
@@ -134,7 +137,7 @@ QRect MainWindow::spotRect(const QString& spot) const
     }
     if (kind == "control") {
         const QString in = what.section('/', 0, 0);
-        return onScreen(controlIn(in == "top" ? findChild<QWidget*>("main-bar") : panel(in), what.section('/', 1)));
+        return onScreen(controlIn(in == "home" ? m_home : in == "top" ? findChild<QWidget*>("main-bar") : static_cast<QWidget*>(panel(in)), what.section('/', 1)));
     }
     if (kind == "part") {
         const int i = part();
@@ -189,6 +192,8 @@ LessonCoach::Host MainWindow::lessonHost()
     };
     h.rect = [this](const QString& spot) { return spotRect(spot); };
     h.open = [this](const QString& spot) {
+        if (atHome()) // (its panels come back together)
+            return;
         const QString kind = spot.section(':', 0, 0), what = spot.section(':', 1);
         QDockWidget* d = nullptr;
         QWidget* to = nullptr;
@@ -275,6 +280,7 @@ bool MainWindow::startLesson(const QString& id)
         return false;
     if (m_coach)
         m_coach->stop();
+    showHome(false);
     if (!m_doc->file().isEmpty())
         m_beforeLesson = m_doc->file();
     waitForAutosave();

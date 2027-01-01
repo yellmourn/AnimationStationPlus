@@ -2350,6 +2350,7 @@ void MainWindow::showHome(bool on)
         m_home->setLessons(m_actions.contains("lessons"));
         m_middle->setCurrentWidget(m_home);
         lockForHome();
+        happened("event:home");
     } else {
         m_goBack = true;
         m_middle->setCurrentIndex(0);
@@ -2363,6 +2364,7 @@ void MainWindow::showHome(bool on)
             layout(false);
         refreshState();
         m_canvas->setFocus();
+        happened("event:home-left");
     }
     setUpdatesEnabled(true);
 }
