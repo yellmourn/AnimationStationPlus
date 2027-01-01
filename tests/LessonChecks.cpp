@@ -147,6 +147,8 @@ void lessons(const QString& shots)
     MainWindow w(dir.path() + "/recovery");
     w.setWindowState(Qt::WindowNoState);
     w.resize(qEnvironmentVariableIsSet("ASP_SMALL") ? QSize(1366, 690) : QSize(1600, 980));
+    if (const QStringList size = qEnvironmentVariable("ASP_WINDOW").split('x'); size.size() == 2) // what a small screen leaves: 1028x749
+        w.resize(size[0].toInt(), size[1].toInt());
     w.show();
     wait(200);
     for (const QString& s : Lessons::scenes()) {
