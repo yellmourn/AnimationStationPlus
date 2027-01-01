@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(AnimationStationPlus LANGUAGES CXX)
+project(AnimationStationPlus LANGUAGES C CXX)
 
 set(APP_VERSION "0.6.0" CACHE STRING "Version shown in the program")
 option(ASP_CHECKS "Build the automatic checks" ON)
@@ -17,11 +17,19 @@ endif()
 
 find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Widgets Svg)
 
+# Reads .fbx and .obj (MIT or public domain, see its LICENSE)
+add_library(ufbx STATIC third_party/ufbx/ufbx.c)
+target_include_directories(ufbx SYSTEM PUBLIC third_party/ufbx)
+set_target_properties(ufbx PROPERTIES AUTOMOC OFF AUTORCC OFF)
+if(NOT MSVC)
+  target_compile_options(ufbx PRIVATE -w)
+endif()
+
 # Projects, posing, drawing and saving: no windows in here, the companion app will use it too.
 file(GLOB CORE CONFIGURE_DEPENDS core/*.cpp core/*.h)
 add_library(aspcore STATIC ${CORE})
 target_include_directories(aspcore PUBLIC core)
-target_link_libraries(aspcore PUBLIC Qt6::Core Qt6::Gui)
+target_link_libraries(aspcore PUBLIC Qt6::Core Qt6::Gui PRIVATE ufbx)
 if(WIN32)
   target_link_libraries(aspcore PUBLIC winmm)
 endif()

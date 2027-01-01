@@ -2,6 +2,7 @@
 
 #include "Character.h"
 #include "Lips.h"
+#include "StarterViews.h"
 
 #include <QPainter>
 #include <QPainterPath>
@@ -348,6 +349,13 @@ QString addCharacter(Project* project, const QPointF& feet, double height)
         s.parts.prepend(parts[i]);
     const int at = s.indexOf(head);
     Character::makeTurn(&s, at, 1, nullptr);
+    Turnaround::clear(&s, at); // (up and down stay as worked out)
+    for (bool side : {false, true}) {
+        const Turnaround::View left = view(side);
+        const QString name = side ? "Left" : "Half left";
+        Turnaround::add(&s, at, 1, name, {side ? -1.0 : -0.5, 0}, left, nullptr, nullptr);
+        Turnaround::add(&s, at, 1, side ? "Right" : "Half right", {side ? 1.0 : 0.5, 0}, Turnaround::mirrored(s, at, 1, left), nullptr, nullptr);
+    }
     Character::makeFaces(&s, at, 1, nullptr);
     const double fps = project->rate.fps();
     for (const Part& p : parts) {

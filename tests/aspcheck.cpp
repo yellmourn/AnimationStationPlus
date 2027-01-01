@@ -1435,6 +1435,7 @@ int main(int argc, char** argv)
     run("layered", layered);
     run("sound", [&] { sound(dir.path(), shots); });
     run("character", [&] { character(dir.path(), shots); });
+    run("turning", [&] { turning(dir.path(), shots); });
     run("files", [&] { files(dir.path()); newFormat(dir.path()); });
     run("gifs", [&] { gifs(dir.path()); });
     run("video", [&] { video(dir.path()); });
