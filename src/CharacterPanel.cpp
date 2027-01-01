@@ -430,12 +430,17 @@ bool CharacterPanel::event(QEvent* e)
 {
     const bool done = QWidget::event(e);
     if (e->type() == QEvent::LayoutRequest || e->type() == QEvent::Resize) // (the scroll area doesn't notice by itself)
-        QTimer::singleShot(0, this, [this] {
-            const int high = std::max(minimumSizeHint().height(), parentWidget() ? parentWidget()->height() : 0);
-            if (height() != high)
-                resize(width(), high);
-        });
+        QTimer::singleShot(0, this, &CharacterPanel::fit);
     return done;
+}
+
+// As high as its rows need, or as the room there is
+void CharacterPanel::fit()
+{
+    layout()->activate(); // (or a row that just appeared may not count yet)
+    const int high = std::max(minimumSizeHint().height(), parentWidget() ? parentWidget()->height() : 0);
+    if (height() != high)
+        resize(width(), high);
 }
 
 void CharacterPanel::edit(const QString& name, const std::function<bool(Project&)>& change, const QString& key)
@@ -1039,6 +1044,7 @@ void CharacterPanel::refresh()
     m_outfit->setCurrentText(s.outfits.isEmpty() ? QString("Standard") : s.outfit);
     m_filling = false;
     fillHelper();
+    QTimer::singleShot(0, this, &CharacterPanel::fit);
 }
 
 // ------------------------------------------------------------------------------------------------------------ dialogs
