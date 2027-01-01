@@ -48,7 +48,7 @@
     ["Press {keys:save}, give the project a name and press *Save*. It gets a folder of its own in your Documents. You can delete that folder later.", "command:save", "event:saved"],
     ["Change something: drag the balloon a little.", "part:Balloon", "change:Move"],
     ["Press {keys:save} again. This time it asks nothing.", "command:save", "event:saved"],
-    ["Now press *Save GIF or Video*. Keep *Animated GIF*, press the button to save, and choose where it goes.", "control:top/Save GIF or Video", "event:exported"],
+    ["Now press *Save GIF or Video*. Keep *Animated GIF*, press *Save*, and choose where it goes.", "control:top/Save GIF or Video", "event:exported"],
     ["For a film or anything with sound, choose *Video (MP4)* in that window instead. A GIF can't hold sound.", "control:top/Save GIF or Video", ""],
     ["If the computer ever crashes: unsaved work is kept once a minute, and the program offers it to you the next time it starts.", "", ""]
    ]},

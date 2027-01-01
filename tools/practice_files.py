@@ -46,7 +46,7 @@ def plane(a):
 
 
 def psd(size, layers):
-    """layers, bottom to top: (name, picture or None, kind): kind 0 = a picture, 1 = head of a group, 3 = its end"""
+    """layers, bottom to top: (name, picture or None, kind): kind 0 = a picture (4 = one that is hidden), 1 = head of a group, 3 = its end"""
     records, data = b"", b""
     for name, pic, kind in layers:
         box = pic.getbbox() if pic else (0, 0, 0, 0)
@@ -61,15 +61,15 @@ def psd(size, layers):
         wide = struct.pack(">I", len(name)) + name.encode("utf-16-be")
         wide += bytes(-len(wide) % 4)
         more = b"8BIMluni" + struct.pack(">I", len(wide)) + wide
-        if kind:
+        if kind in (1, 3):
             more += b"8BIMlsct" + struct.pack(">II", 12, kind) + b"8BIM" + (b"pass" if kind == 1 else b"norm")
         extra = struct.pack(">II", 0, 0) + pascal + more
-        records += b"8BIM" + (b"pass" if kind == 1 else b"norm") + bytes([255, 0, 0, 0]) + struct.pack(">I", len(extra)) + extra
+        records += b"8BIM" + (b"pass" if kind == 1 else b"norm") + bytes([255, 0, 2 if kind == 4 else 0, 0]) + struct.pack(">I", len(extra)) + extra
     info = struct.pack(">h", len(layers)) + records + data
     info += bytes(-len(info) % 4)
     whole = Image.new("RGBA", size, "white")
-    for _, pic, _ in layers:
-        if pic:
+    for _, pic, kind in layers:
+        if pic and kind != 4:
             whole.alpha_composite(pic)
     flat = np.array(whole)
     rows = [[packed(r) for r in flat[:, :, c]] for c in range(3)]
@@ -117,8 +117,8 @@ svg = (LESSONS / "art/robot.svg").read_text()
 g = lambda name: group(svg, name)
 (LESSONS / "files/layers/Robot.psd").write_bytes(psd((700, 640), [
     ("Legs", g("Legs"), 0), ("Left arm", g("Left arm"), 0), ("Body", g("Body"), 0), ("Head", g("Head"), 0),
-    ("</Layer group>", None, 3), ("Closed", g("Eyes closed"), 0), ("Open", g("Eyes open"), 0), ("Eyes", None, 1),
-    ("Hand", g("Hand"), 0), ("Arm", g("Arm"), 0)]))
+    ("</Layer group>", None, 3), ("Closed", g("Eyes closed"), 4), ("Open", g("Eyes open"), 0), ("Eyes", None, 1),
+    ("Arm", g("Arm"), 0), ("Hand", g("Hand"), 0)]))
 sound("Music.mp3", tune())
 sound("Boing.mp3", boing())
 if len(sys.argv) > 1:

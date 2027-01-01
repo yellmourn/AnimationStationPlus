@@ -915,7 +915,8 @@ int MainWindow::importSounds(const QStringList& files)
     for (const SoundPtr& s : std::as_const(all)) {
         const QString n = s->name.toLower();
         const bool voice = n.contains("voice") || n.contains("dialog") || n.contains("speech") || n.contains("line") || n.contains("record");
-        addSound(s, voice ? SoundTrack::Voice : s->seconds() > 20 ? SoundTrack::Music : SoundTrack::Effect, m_doc->frame());
+        const bool music = n.contains("music") || n.contains("song") || n.contains("theme");
+        addSound(s, voice ? SoundTrack::Voice : music || s->seconds() > 20 ? SoundTrack::Music : SoundTrack::Effect, m_doc->frame());
     }
     if (!problems.isEmpty())
         QMessageBox::warning(this, "Add Sound", "This could not be opened:\n\n" + problems.join('\n'));
