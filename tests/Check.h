@@ -20,3 +20,4 @@ void cartoon(const QString& dir, const QString& shots); // CartoonChecks.cpp
 void style(const QString& dir, const QString& shots); // StyleChecks.cpp
 void scene(const QString& dir, const QString& shots); // SceneChecks.cpp
 QByteArray layeredFile(); // a small .psd
+void lessons(const QString& shots); // LessonChecks.cpp
