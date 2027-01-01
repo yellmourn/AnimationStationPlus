@@ -816,11 +816,25 @@ void MainWindow::openCreator()
     const QString base = startCharacter(&work, name, pictures);
     const int b = work.scenes[0].indexOf(base);
     const Scene before = Rig::takeOut(work.scenes[0], b, m_doc->frame());
-    CharacterCreator d(work, before, this);
-    if (d.exec() != QDialog::Accepted || (!d.changed() && root >= 0 && s.parts[root].kind == Part::Base))
-        return;
-    finishCharacter(work, before, d.result(), base);
-    say("Done. Drag its bones to move it. The ring at its feet, or a double-click, takes the whole character.");
+    const bool had = root >= 0 && s.parts[root].kind == Part::Base;
+    m_creator = new CharacterCreator(work, before, this);
+    m_creator->setModal(true);
+    connect(m_creator, &CharacterCreator::trying, this, [this](bool on) { happened(on ? "event:trying" : "event:tried"); });
+    connect(m_creator, &QDialog::finished, this, [this, work, before, base, had](int answer) {
+        CharacterCreator* d = m_creator;
+        m_creator = nullptr;
+        if (m_coach) // (before it goes: the card of a lesson may be in it)
+            m_coach->moveTo(this);
+        d->deleteLater();
+        if (answer != QDialog::Accepted || (!d->changed() && had))
+            return;
+        finishCharacter(work, before, d->result(), base);
+        say("Done. Drag its bones to move it. The ring at its feet, or a double-click, takes the whole character.");
+    });
+    m_creator->show();
+    if (m_coach)
+        m_coach->moveTo(m_creator);
+    happened("event:creator");
 }
 
 bool MainWindow::saveCharacter(const QString& file)

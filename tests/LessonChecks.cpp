@@ -198,11 +198,11 @@ void lessons(const QString& shots)
                 coach->go(i);
             wait(15);
             must(s.spot.isEmpty() || !w.spotRect(s.spot).isEmpty(), where + ": there is a " + s.spot);
-            must(w.rect().contains(coach->geometry()), where + ": the card is inside the window");
+            must(coach->parentWidget()->rect().contains(coach->geometry()), where + ": the card is inside the window");
             if (!shots.isEmpty()) {
                 coach->look();
                 QDir().mkpath(shots + "/lessons");
-                w.grab().save(QString("%1/lessons/%2-%3.png").arg(shots, l.id).arg(i + 1, 2, 10, QChar('0')));
+                coach->window()->grab().save(QString("%1/lessons/%2-%3.png").arg(shots, l.id).arg(i + 1, 2, 10, QChar('0')));
             }
             const auto play = plays()[l.id].value(i + 1);
             coach->look();

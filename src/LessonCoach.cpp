@@ -123,6 +123,25 @@ void LessonCoach::start(const Lesson& lesson)
     m_timer.start();
 }
 
+void LessonCoach::moveTo(QWidget* window)
+{
+    if (window == parentWidget())
+        return;
+    const bool was = isVisibleTo(parentWidget());
+    setParent(window);
+    if (m_ring)
+        m_ring->setParent(window);
+    m_moved = false;
+    m_before.change = m_host.state().change; // (each window counts its own steps)
+    if (m_done)
+        m_at.change = m_before.change;
+    if (!was)
+        return;
+    show();
+    place(true);
+    look();
+}
+
 void LessonCoach::stop()
 {
     const bool was = m_timer.isActive();

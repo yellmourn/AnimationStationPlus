@@ -22,10 +22,11 @@ class QPushButton;
 // Spot:       canvas, tools, timeline, panel:<id>, part:<name> (in the picture), row:<name of a part or sound> (in the timeline),
 //             frame:<number> (its column), tool:<command>, menu:<command>, command:<command> (its button, or else its menu),
 //             control:<panel>/<words on it, or its accessible name>; panels: options, pose, timeline, drawings, color, character, sound,
-//             and top = the bar with the buttons
+//             creator (the Character Creator, which also answers part, row and canvas while it is open), and top = the bar with the buttons
 // Done:       change (any undo step), change:<name of the step>|<another>, undo, frame, frame:<number>, tool:<command>,
 //             select, select:<part>, clip (a sound is selected), range (frames are chosen), playing, stopped, zoom, view, color,
-//             command:<id> (it was used), event:<name> (see MainWindow::happened: saved, opened, exported); empty = only Next goes on
+//             command:<id> (it was used), event:<name> (see MainWindow::happened: saved, opened, exported,
+//             creator, trying, tried); empty = only Next goes on
 class LessonCoach : public QWidget
 {
     Q_OBJECT
@@ -53,6 +54,7 @@ public:
     ~LessonCoach() override;
 
     void start(const Lesson& lesson);
+    void moveTo(QWidget* window); // the step goes on in another window that opened on top, and back again
     void stop();
     bool running() const { return isVisibleTo(parentWidget()); }
     int step() const { return m_step; }
