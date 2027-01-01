@@ -29,6 +29,7 @@ class CharacterCreator : public QDialog
     Q_OBJECT
 public:
     CharacterCreator(const Asp::Project& project, const Asp::Scene& character, QWidget* parent = nullptr);
+    ~CharacterCreator() override;
     Asp::Scene result() const;
     bool changed() const;
 

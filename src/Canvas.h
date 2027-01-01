@@ -144,7 +144,7 @@ private:
     QRectF frameRect() const;    // what the handles stand around: the drawing, or all of a character
     bool pressPose(const QPointF& at, Qt::KeyboardModifiers mods); // true = it was about a bone or a base
     void pressBones(QMouseEvent* e);
-    void dragBones(const QPointF& at);
+    void dragBones(const QPointF& at, Qt::KeyboardModifiers mods);
     void pressWeights(const QPointF& at);
     void findWeight();
     void drawBones(QPainter& p);

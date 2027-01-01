@@ -12,6 +12,7 @@ namespace Asp::Rig {
 
 int baseOf(const Scene& s, int part);                  // the base it belongs to, -1 = none
 QRectF box(const Scene& s, const Stand& st, int part); // everything that belongs to it, in the space of `part`; bones count too
+QRectF seen(const Scene& s, const Stand& st, const QList<int>& parts); // where something of these pictures can be seen, in the picture
 Part bone(const QString& name, const QPointF& tip);    // starts at (0, 0) of its own space
 QLineF line(const Scene& s, const Stand& st, int i);   // where a bone is in the picture
 

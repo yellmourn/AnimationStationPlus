@@ -488,7 +488,7 @@ void Canvas::mouseMoveEvent(QMouseEvent* e)
     if (m_drag == MoveCamera || m_drag == ZoomCamera || m_drag == TurnCamera)
         return dragCamera(at);
     if (m_drag == NewBone || m_drag == MoveJoint || m_drag == MoveLimit || m_drag == MoveWeight)
-        return dragBones(at);
+        return dragBones(at, e->modifiers());
     dragTo(at, e->modifiers());
 }
 
